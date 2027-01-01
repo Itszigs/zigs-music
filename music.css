@@ -401,3 +401,30 @@ dialog{background:linear-gradient(#1b2029,#11151b);border-radius:24px}
  #player.tikDock{grid-template-columns:minmax(0,1fr) auto 72px}
  .dockActions [data-act=attachSound]{display:inline-flex}
 }
+
+/* Motion follows the device preference. */
+.views{position:relative;isolation:isolate}
+.views button{flex:1 0 auto;min-width:0}
+.views:has([aria-pressed=true]){display:grid;grid-template-columns:repeat(2,1fr)}
+.views:has([aria-pressed=true])::before{content:"";position:absolute;z-index:-1;left:3px;top:3px;bottom:3px;width:calc(50% - 4px);border-radius:999px;background:var(--pale);box-shadow:0 2px 6px #0003}
+.views:has([data-view=audio][aria-pressed=true])::before{transform:translateX(calc(100% + 2px))}
+.views:has([aria-pressed=true]) button[aria-pressed=true]{background:none;box-shadow:none}
+@media(prefers-reduced-motion:no-preference){
+ :root{--ease:cubic-bezier(.2,.8,.2,1)}
+ .views:before{transition:transform .32s var(--ease)}
+ .views button{transition:color .17s ease,transform .2s var(--ease)}
+ .navlink,.chip,.choice,.ib,.primary,.secondary,.avatar,.cosmic,.track{transition:color .2s,background-color .2s,box-shadow .24s,transform .24s var(--ease)}
+ .tile,.tilepic img,.portraits img{transition:transform .48s var(--ease),filter .3s ease,outline-color .24s}
+ .tile:active,.ib:active,.primary:active,.navlink:active{transition-duration:90ms;transform:scale(.955)}
+ .mainPlay:active{transform:scale(.9)}
+ dialog[open]{animation:openPanel .32s var(--ease)}
+ dialog[open]::backdrop{animation:dimPanel .25s ease-out}
+ #player.tikDock{transition:height .3s var(--ease)}
+ #notice{transition:opacity .22s ease,transform .32s var(--ease)}
+ .jacket{animation:revealCover .36s var(--ease)}
+ .transport button svg{transition:transform .26s var(--ease)}
+ .transport button:active svg{transform:scale(.91)}
+ @keyframes openPanel{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+ @keyframes dimPanel{from{opacity:0}to{opacity:1}}
+ @keyframes revealCover{from{opacity:.68;transform:translateX(-4px)}to{opacity:1;transform:none}}
+}
