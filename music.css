@@ -182,3 +182,7 @@ iframe{display:block;border:none;margin:0 auto 15px;border-radius:12px;backgroun
 #lyricView button{display:block;text-align:left;width:100%;font-size:1.32rem;font-weight:700;letter-spacing:-.03em;padding:8px 0;color:#9da6b1;transition:color .35s,transform .35s;transform-origin:left center;transform:scale(.94);overflow-wrap:anywhere}
 #lyricView button.lit{color:var(--pale);transform:scale(1)}
 #lyricView button:hover{color:white}
+.tikPreview{background:#0b0d10;border-radius:14px;overflow:hidden}
+.tikPreview iframe.tt{height:min(45vh,420px);width:100%;margin:0}
+.tikCaption{font-size:.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:12px 0 6px}
+.tikHint{color:var(--muted);display:block;text-align:center;line-height:1.55;font-size:.82rem;margin:10px 0 2px}

@@ -342,8 +342,7 @@ function watchDirect(){
  input.oninput=()=>{
   const shared=tikLink(input.value);
   if(shared&&formAction==='directImport'){
-    const title=$('name').value;
-    importDialog('tikImport');$('url').value=shared.url;$('name').value=title;
+    importDialog('tikImport');$('url').value=shared.url;
     $('url').dispatchEvent(new Event('input'));
     return;
   }
@@ -475,7 +474,7 @@ function postFromMetadata(meta){
 async function resolvePost(short,secondary=false){
  const encoded=encodeURIComponent(short.url);
  const endpoint=secondary?'https://api.microlink.io/?url='+encoded+'&video=false&audio=false&screenshot=false':'https://www.tiktok.com/oembed?url='+encoded;
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),secondary?30000:8000);
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),secondary?30000:3500);
  try{
   const r=await fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
   if(r.ok)return postFromMetadata(await r.json());
@@ -502,11 +501,103 @@ async function connectPost(t,post){
  await change([item]);render();
  if(modal.open&&dialogId===item.id)openSource(item);
 }
+function postFrame(post){
+ return `<iframe title="TikTok player" class="tt" src="${html(post.embed)}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin"></iframe>`;
+}
+function existingPost(post,short){
+ return get(post.id)||tracks.find(t=>t.source==='TikTok'&&tikLink(t.url)?.id===post.id)||
+   (short&&tracks.find(t=>t.url===short.url||t.shortUrl===short.url));
+}
+let pendingTik=null;
+function setupTikInput(){
+ const input=$('url'),form=input.form;
+ let timer;
+ input.focus();
+ input.oninput=e=>{
+  clearTimeout(timer);
+  $('error').textContent='';
+  const link=tikLink(input.value);
+  const pasted=e.inputType==='insertFromPaste'||(e.data?.length||0)>8||!e.isTrusted;
+  if(link&&pasted)timer=setTimeout(()=>{
+   if(form.isConnected&&modal.open&&!form.querySelector('[type=submit]').disabled)form.requestSubmit();
+  },200);
+ };
+}
+async function previewTik(form){
+ const input=$('url'),value=input.value,link=fullPost(value);
+ if(!link)return error('Paste a TikTok post or share link.');
+ const button=form.querySelector('[type=submit]');
+ const active=()=>form.isConnected&&modal.open&&input.value===value;
+ input.readOnly=true;
+ try{
+  button.textContent='Finding post…';
+  await ready;
+  if(!active())return;
+  const short=link.id.startsWith('tt:s:')?link:null;
+  let post=link;
+  if(short){
+   const existing=existingPost(link,short);
+   const known=tikLink(existing?.url||'');
+   post=known?.embed?known:await resolvePost(short);
+   if(!active())return;
+   if(!post?.embed){
+    button.textContent='Checking short link…';
+    post=await resolvePost(short,true);
+   }
+  }
+  if(!active())return;
+  if(!post?.embed)return error('No playable post found. Paste the full video link or post ID. For a sound page, use Files to add your own recording.');
+  const saved=existingPost(post,short);
+  pendingTik={post,short,savedId:saved?.id};
+  audio.pause();
+  show('Is this it?',`<div class="tikPreview">${postFrame(post)}</div>
+   <div class="tikCaption">${html(saved?.name||post.creator||'TikTok video')} · ${html(post.id.split(':').pop().slice(-6))}</div>
+   <form>${submit(saved?.blob?'Yes, play saved audio':'Yes, save to library')}
+    ${btn('tikImport','No, try another link','','secondary wide')}
+   </form>
+   <small class="tikHint">${saved?.blob?'Audio is already on this device.':'Saves the post for online playback. To listen offline, add your own sound.'}</small>
+   ${saved?.blob?'':btn('tikOffline','Add offline audio','file','textbtn wide')}`,'confirmTik');
+ }finally{input.readOnly=false}
+}
+async function saveTik(form,offline){
+ const draft=pendingTik;
+ if(!draft||!form.isConnected)return;
+ const {post,short,savedId}=draft;
+ const file=offline?await attachment(form):null;
+ if(offline&&!file)return error('Choose your recording or add a direct media URL.');
+ if(!form.isConnected||draft!==pendingTik||!modal.open)return;
+ const old=get(savedId)||existingPost(post,short);
+ const title=offline?$('offlineTitle').value.trim():'';
+ const item=Library.newLink(post,old,title,Math.max(Date.now(),(tracks[0]?.imported||0)+1),file);
+ if(old)item.id=old.id;
+ if(short)item.shortUrl=short.url;
+ if(current===item.id&&file)stop();
+ await change([item]);
+ if(!form.isConnected||draft!==pendingTik)return;
+ pendingTik=null;
+ libraryAfterImport([item],'tiktok',item.blob?'Sound saved on this device':'Post saved for online playback');
+ if(item.blob)return start(item,tracks);
+}
+function tikOffline(){
+ if(!pendingTik)return;
+ const {post,savedId}=pendingTik;
+ show('Save offline audio',`<form>
+ ${field('Sound name','offlineTitle',get(savedId)?.name||post.title,'Name your sound','maxlength="100"')}
+ <label class="field">Your audio or video<input type="file" id="attachment" accept="${fileTypes}"></label>
+ ${directField()}
+ ${para('Choose your recording or a direct public-domain media link. Zigs extracts the sound and stores it in this browser.')}
+ ${submit('Save sound and play')}</form>`,'offlineTik');
+ watchDirect();
+}
 function importDialog(kind='audioImport'){
+  pendingTik=null;
   const local=kind==='audioImport',music=kind==='musicImport',direct=kind==='directImport';
   if(currentView!=='library')navigate('library');
   show('Import music',`<div class="chips tabs">${[['audioImport','Files'],['directImport','Video URL'],['tikImport','TikTok'],['musicImport','Music']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
-    <form>${direct?`
+    <form>${kind==='tikImport'?`
+      ${field('TikTok link','url','','Paste a short or full TikTok link','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
+      ${submit('Find post')}
+      <small class="tikHint">Paste a link to preview it. Short links are checked with TikTok and, if needed, Microlink. Nothing is saved until you confirm.</small>`:direct?`
       ${directField(true)}
       ${field('Sound name <span>(optional)</span>','name','','Name this sound','maxlength="100"')}
       ${para('Paste a direct MP4, MOV, WebM or audio file link. Zigs saves only the sound on this device. Social media pages need a separate media file.')}
@@ -514,22 +605,14 @@ function importDialog(kind='audioImport'){
       ${btn('exampleClip','Use sample video','wave','textbtn wide')}`:local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio or video</strong><small>MP3, M4A, WAV, MP4, MOV or WebM</small>
       <input id="files" type="file" accept="${fileTypes}" multiple required></label>
       ${para('Zigs extracts audio from supported videos up to 64 MB. Only the sound stays in this browser.')}${submit('Import and play')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
-    `${field(music?'Spotify or Apple Music link':'TikTok link','url','',music?'Paste a track, album or playlist link':'Paste a TikTok link, including vm.tiktok.com','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
+    `${field('Spotify or Apple Music link','url','','Paste a track, album or playlist link','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
     ${field('Title <span>(optional)</span>','name','','Give it a name','maxlength="100"')}
-    <label class="field">Your audio or video<input type="file" id="attachment" accept="${fileTypes}" ${music?'required':''}></label>
-    ${music?'':directField()}
-    ${para(music?'Zigs plays your own file and keeps the link for reference.':'Add a file or direct media URL to save the sound offline. A TikTok post link alone opens the embedded player.')}
+    <label class="field">Your audio or video<input type="file" id="attachment" accept="${fileTypes}" required></label>
+    ${para('Zigs plays your own file and keeps the music link for reference.')}
     ${submit('Import and play')}`}</form>`,kind);
   if(local)$('files').onchange=e=>{$('pickLabel').textContent=e.target.files.length===1?e.target.files[0].name:e.target.files.length+' files selected'};
+  else if(kind==='tikImport')setupTikInput();
   else {$(direct?'mediaUrl':'url').focus();watchDirect()}
-  if(kind==='tikImport'){
-    const input=$('url');
-    const update=()=>{
-      const short=tikLink(input.value)?.id.startsWith('tt:s:');
-      modal.querySelector('[type=submit]').textContent=short&&!$('attachment').files.length&&!$('mediaUrl').value?'Save and find post':'Import and play';
-    };
-    input.oninput=update;$('attachment').onchange=update;$('mediaUrl').addEventListener('input',update);
-  }
 }
 function libraryAfterImport(items,key,message){
   if(listById(group)){
@@ -540,6 +623,8 @@ function libraryAfterImport(items,key,message){
 async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
+  if(key==='tikImport')return previewTik(form);
+  if(key==='confirmTik'||key==='offlineTik')return saveTik(form,key==='offlineTik');
   if(key==='connectPost'){
     return connectPost(get(id),fullPost($('fullPost').value));
   }else if(key==='directImport'){
@@ -571,32 +656,16 @@ async function handleSubmit(form){
     await change(added);
     libraryAfterImport(added,'files',added.length===1?'Audio imported':added.length+' files imported');
     return start(added[0],tracks);
-  }else if(key==='tikImport'||key==='musicImport'){
-    let link=key==='tikImport'?tikLink($('url').value):Library.parseLink($('url').value);
-    if(!link||((key==='tikImport')!==(link.source==='TikTok')))return error(key==='tikImport'?'Paste a TikTok video, photo, sound or share link.':'Paste a link from open.spotify.com or music.apple.com.');
+  }else if(key==='musicImport'){
+    const link=Library.parseLink($('url').value);
+    if(!link||link.source==='TikTok')return error('Paste a Spotify or Apple Music link.');
     const file=await attachment(form);
-    if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio or video file.');
+    if(!file)return error('Choose your audio or video file.');
     await ready;
-    if(key==='musicImport'&&!file)return error('Choose your audio or video file.');
-    const short=link.id.startsWith('tt:s:')?link:null;
-    if(short){
-      const existing=get(short.id)||tracks.find(t=>t.shortUrl===short.url);
-      if(existing)link=Library.parseLink(existing.url)||short;
-      if(!file&&!existing?.blob&&!link.embed){
-        form.querySelector('[type=submit]').textContent='Finding TikTok post…';
-        const post=await resolvePost(short);
-        if(!form.isConnected||!modal.open)return;
-        if(post)link=post;
-      }
-    }
-    const old=get(link.id)||hiddenLinks.get(link.id)||tracks.find(t=>t.source==='TikTok'&&Library.parseLink(t.url)?.id===link.id)||(short&&get(short.id)), when=Math.max(Date.now(),(tracks[0]?.imported||0)+1);
-    if(!short&&!file&&!old?.blob&&!link.embed)return error('This link has no in-app player. Add your own audio or video above, or paste a full TikTok post URL.');
-    const t=Library.newLink(link,old,name,when,file);
-    if(old)t.id=old.id;
-    if(short)t.shortUrl=short.url;
-    if(file&&current===t.id)stop();
+    const t=Library.newLink(link,get(link.id)||hiddenLinks.get(link.id),name,Math.max(Date.now(),(tracks[0]?.imported||0)+1),file);
+    if(current===t.id)stop();
     await change([t]);hiddenLinks.delete(t.id);
-    libraryAfterImport([t],key==='tikImport'?'tiktok':'music',old&&key==='tikImport'?`Library updated · ${t.imports} imports`:'Saved to Your Library');
+    libraryAfterImport([t],'music','Saved to Your Library');
     return start(t,tracks);
   }else if(key==='profile'){
     try{await saveProfile(form)}catch(e){return error(e.message)}modal.close();render();toast('Profile updated');
@@ -961,6 +1030,7 @@ async function handle(b){
       input.oninput();if(!$('name').value)$('name').value='Video sound check';
       return;
     }
+    case 'tikOffline':return tikOffline();
     case 'directImport':case 'tikImport':case 'audioImport':case 'musicImport':return importDialog(act);
     case 'more':return details(t);
     case 'lookupPost':{
@@ -1034,7 +1104,7 @@ document.addEventListener('click',e=>{
   if(b&&!b.disabled)handle(b).catch(failed);
   if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}
 });
-modal.addEventListener('close',()=>{if(!modal.open){modal.replaceChildren();formAction=''}});
+modal.addEventListener('close',()=>{if(!modal.open){pendingTik=null;modal.replaceChildren();formAction=''}});
 modal.onsubmit=async e=>{
   e.preventDefault();const button=e.target.querySelector('button[type=submit]');
   if(button.disabled)return;button.disabled=true;
