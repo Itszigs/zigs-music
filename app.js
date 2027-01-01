@@ -764,13 +764,14 @@ function tikEvent(m){
  }else if(m.type==='onMute')p.muted=!!m.value;
  else if(m.type==='onVolumeChange')p.silent=m.value===0;
  else if(m.type==='onPlayerError'){
-  p.playing=false;p.status=m.value?.errorCode===3002?'Tap Play':'Playback unavailable';
+  p.wantsPlay=false;p.playing=false;p.status=m.value?.errorCode===3002?'Tap Play':'Playback unavailable';
   if(m.value?.errorCode!==3002)toast('TikTok couldn’t play this post. You can attach your own audio in track options.');
  }else if(m.type==='onStateChange'){
   p.playing=m.value===1||m.value===3;
   p.status=m.value===3?'Loading…':'';
   if(m.value===1&&!p.wantsPlay){p.wantsPlay=true;remember(p.track)}
-  if(m.value===2)p.wantsPlay=false;
+  if(m.value===2&&(p.ready||p.started))p.wantsPlay=false;
+  if(m.value===1)p.started=true;
   if(m.value===0){
    p.wantsPlay=false;p.meter=listenMeter(()=>recordListen(p.track));
    if(repeat){tikCommand('seekTo',0);tikCommand('play')}
@@ -800,6 +801,7 @@ function openSource(t,sequence,play=true){
  mediaInfo(t);
  const player=$('player');
  const src=new URL(parsed.embed);
+ src.searchParams.set('autoplay',play?'1':'0');
  for(const key of ['controls','music_info','description','closed_caption','fullscreen_button'])src.searchParams.set(key,'0');
  player.classList.add('tikDock');
  player.innerHTML=`<div class="now">${postFrame({embed:src.href})}
@@ -809,6 +811,11 @@ function openSource(t,sequence,play=true){
  ${ib('closeDock','Close player','close','endDock',18)}`;
  const frame=player.querySelector('iframe');
  const p=embedded={frame,track:t,meter:listenMeter(()=>recordListen(t)),position:0,duration:0,playing:false,wantsPlay:play,status:'Loading…'};
+ frame.addEventListener('load',()=>{
+  if(embedded!==p||p.ready||p.playing)return;
+  p.status='';tikControls();
+  if(p.wantsPlay){tikCommand('unMute');tikCommand('play')}
+ },{once:true});
  tikControls();
  setTimeout(()=>{if(embedded===p&&!p.ready&&!p.playing){p.status='Tap Play';tikControls()}},9000);
  document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
