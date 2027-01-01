@@ -731,6 +731,7 @@ function tikCommand(type,value){
  const player=embedded;
  if(!player)return;
  if(type==='play'||type==='pause')player.wantsPlay=type==='play';
+ if(type==='mute')player.userMuted=true;
  if(type==='play'){requestPlayback();if(recent[0]!==player.track.id)remember(player.track)}
  player.frame.contentWindow?.postMessage({'x-tiktok-player':true,type,value},'https://www.tiktok.com');
 }
@@ -742,19 +743,8 @@ function tikControls(){
  if(!embedded)return;
  const player=$('player'),t=get(current)||embedded.track;
  player.querySelector('.title strong').textContent=t.name;
- player.querySelector('.title small').textContent=embedded.status||t.creator||'TikTok';
- setIcon(player.querySelector('[data-act=play]'),embedded.playing?'Pause':'Play',embedded.playing?'pause':'play',23);
- setIcon(player.querySelector('[data-act=mute]'),embedded.muted?'Unmute':'Mute',embedded.muted?'muted':'speaker',21);
- for(const [key,value] of [['shuffle',shuffle],['repeat',repeat]]){
-  const button=player.querySelector('[data-act='+key+']');
-  button.classList.toggle('enabled',value);button.setAttribute('aria-pressed',String(value));
- }
- const seek=player.querySelector('.seek');
- seek.disabled=!embedded.duration;
- seek.value=embedded.duration?1000*embedded.position/embedded.duration:0;
- seek.style.setProperty('--pos',seek.value/10+'%');
- player.querySelector('.elapsed').textContent=time(embedded.position);
- player.querySelector('.duration').textContent=time(embedded.duration);
+ player.querySelector('.title small').textContent=embedded.status||
+  (embedded.muted||embedded.silent?'Use the speaker button to unmute':t.creator||'TikTok');
 }
 function tikEvent(m){
  const p=embedded;
@@ -767,11 +757,14 @@ function tikEvent(m){
   p.wantsPlay=false;p.playing=false;p.status=m.value?.errorCode===3002?'Tap Play':'Playback unavailable';
   if(m.value?.errorCode!==3002)toast('TikTok couldn’t play this post. You can attach your own audio in track options.');
  }else if(m.type==='onStateChange'){
-  p.playing=m.value===1||m.value===3;
+  p.playing=m.value===1;
   p.status=m.value===3?'Loading…':'';
   if(m.value===1&&!p.wantsPlay){p.wantsPlay=true;remember(p.track)}
   if(m.value===2&&(p.ready||p.started))p.wantsPlay=false;
-  if(m.value===1)p.started=true;
+  if(m.value===1){
+   if(!p.started&&p.wantsPlay&&!p.userMuted)tikCommand('unMute');
+   p.started=true;
+  }
   if(m.value===0){
    p.wantsPlay=false;p.meter=listenMeter(()=>recordListen(p.track));
    if(repeat){tikCommand('seekTo',0);tikCommand('play')}
@@ -791,7 +784,7 @@ function openSource(t,sequence,play=true){
  if(!parsed?.embed||parsed.source!=='TikTok')return attachSound(t);
  if(modal.open)modal.close();
  if(embedded?.track.id===t.id){
-  if(play)tikCommand(embedded.playing?'pause':'play');
+  if(play){if(!embedded.playing)tikCommand('unMute');tikCommand(embedded.playing?'pause':'play')}
   return;
  }
  if(sequence)playingList=sequence.filter(canQueue).map(x=>x.id);
@@ -802,13 +795,14 @@ function openSource(t,sequence,play=true){
  const player=$('player');
  const src=new URL(parsed.embed);
  src.searchParams.set('autoplay',play?'1':'0');
- for(const key of ['controls','music_info','description','closed_caption','fullscreen_button'])src.searchParams.set(key,'0');
+ for(const key of ['music_info','description','closed_caption','fullscreen_button','force_muted'])src.searchParams.set(key,'0');
+ for(const key of ['controls','play_button','volume_control','progress_bar'])src.searchParams.set(key,'1');
  player.classList.add('tikDock');
- player.innerHTML=`<div class="now">${postFrame({embed:src.href})}
- <button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options"><span class="title"><strong></strong><small></small></span></button></div>
- <div class="console">${transport()}${timeline()}</div>
- <div class="tools">${ib('queue','Play queue','queue')}${ib('mute','Mute','speaker')}${ib('attachSound','Add offline audio','file','',20,idArg(t))}</div>
- ${ib('closeDock','Close player','close','endDock',18)}`;
+ document.body.classList.add('hasTikDock');
+ player.innerHTML=`<button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options">
+ <span class="title"><strong></strong><small></small></span></button>
+ ${postFrame({embed:src.href})}
+ <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('attachSound','Add offline audio','file','',20,idArg(t))}${ib('closeDock','Close player','close','',18)}</div>`;
  const frame=player.querySelector('iframe');
  const p=embedded={frame,track:t,meter:listenMeter(()=>recordListen(t)),position:0,duration:0,playing:false,wantsPlay:play,status:'Loading…'};
  frame.addEventListener('load',()=>{
@@ -817,7 +811,7 @@ function openSource(t,sequence,play=true){
   if(p.wantsPlay){tikCommand('unMute');tikCommand('play')}
  },{once:true});
  tikControls();
- setTimeout(()=>{if(embedded===p&&!p.ready&&!p.playing){p.status='Tap Play';tikControls()}},9000);
+ setTimeout(()=>{if(embedded===p&&!p.ready&&!p.playing){p.status='Tap Play in the player';tikControls()}},9000);
  document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
 }
 function seekPlayer(pos){
@@ -1014,8 +1008,8 @@ function renderPlayer(){
     ${t?trackCover(t):`<span class="blankArt">${icon('wave',26)}</span>`}
     <span class="title"><strong>${html(t?.name||'Nothing playing')}</strong><small>${html(t?.source|| (t?'Local file':'Choose from library'))}</small></span></button>
     ${t?ib('like',t.fav?'Unlike':'Like','heart',t.fav?'liked':'',18,idArg(t)):''}</div>
-    <div class="console">${transport()}${timeline()}</div>
-    <div class="tools">${ib('queue','Play queue','queue')}${ib('mute',audio.muted?'Unmute':'Mute',audio.muted?'muted':'speaker')}
+    <div class="console">${audio.muted||!audio.volume?ib('mute','Unmute audio','muted','mobileSound',18):''}${transport()}${timeline()}</div>
+    <div class="tools">${ib('queue','Play queue','queue')}${ib('mute',audio.muted||!audio.volume?'Unmute':'Mute',audio.muted||!audio.volume?'muted':'speaker')}
     <input type="range" aria-label="Volume" id="volume" max="100" value="${audio.muted?0:audio.volume*100}">
     ${ib('expand','Now playing','expand','',19)}</div>`;
   updateProgress();
@@ -1053,7 +1047,7 @@ function queue(){
 }
 function stop(){
   if(embedded){
-    embedded=null;
+    embedded=null;document.body.classList.remove('hasTikDock');
     $('player').replaceChildren();$('player').classList.remove('tikDock');
   }
   localMeter=null;
@@ -1067,6 +1061,7 @@ async function start(t,sequence){
   if(!t.blob)return openSource(t,sequence);
   requestPlayback();
   if(sequence)playingList=sequence.filter(canQueue).map(t=>t.id);
+
   if(current!==t.id){
     stop();current=t.id;if(t.source==='TikTok')localMeter=listenMeter(()=>recordListen(t));objectUrl=URL.createObjectURL(t.blob);audio.src=objectUrl;mediaInfo(t);
   }
@@ -1205,7 +1200,7 @@ async function handle(b){
     case 'next':case 'prev':return step(act==='next'?1:-1);
     case 'shuffle':shuffle=!shuffle;storage.set('zigs.shuffle',shuffle?'on':'off');renderPlayer();return toast(shuffle?'Shuffle on':'Shuffle off');
     case 'repeat':repeat=!repeat;audio.loop=repeat;storage.set('zigs.repeat',repeat?'on':'off');renderPlayer();return toast(repeat?'Repeat on':'Repeat off');
-    case 'mute':if(embedded)return tikCommand(embedded.muted?'unMute':'mute');audio.muted=!audio.muted;if(!audio.muted&&!audio.volume)audio.volume=.7;renderPlayer();return;
+    case 'mute':if(embedded)return tikCommand(embedded.muted?'unMute':'mute');if(!audio.volume){audio.volume=.7;audio.muted=false}else audio.muted=!audio.muted;renderPlayer();return;
     case 'expand':return expand();
     case 'queue':return queueDialog();
   }
@@ -1229,12 +1224,12 @@ modal.onsubmit=async e=>{
 };
 document.addEventListener('input',e=>{
   if(e.target.classList.contains('seek'))seekPlayer((embedded?.duration||audio.duration)*e.target.value/1000);
-  if(e.target.id==='volume'){audio.muted=false;audio.volume=e.target.value/100;updateProgress();const mute=document.querySelector('[data-act=mute]');mute.innerHTML=icon(audio.volume?'speaker':'muted')}
+  if(e.target.id==='volume'){audio.muted=false;audio.volume=e.target.value/100;updateProgress();const mute=document.querySelector('.tools [data-act=mute]');setIcon(mute,audio.volume?'Mute':'Unmute',audio.volume?'speaker':'muted',21);if(audio.volume)document.querySelector('.mobileSound')?.remove()}
 });
 document.addEventListener('keydown',e=>{
   if(!unlockKey||modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea,button:focus-visible'))return;
   if(e.key==='/'){e.preventDefault();navigate('search')}
-  if(e.key===' '){e.preventDefault();document.querySelector('[data-act=play]').click()}
+  if(e.key===' '){e.preventDefault();if(embedded)tikCommand(embedded.playing?'pause':'play');else document.querySelector('[data-act=play]')?.click()}
 });
 audio.loop=repeat;
 audio.ontimeupdate=audio.ondurationchange=updateProgress;

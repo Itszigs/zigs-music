@@ -186,16 +186,24 @@ iframe{display:block;border:none;margin:0 auto 15px;border-radius:12px;backgroun
 .tikPreview iframe.tt{height:min(45vh,420px);width:100%;margin:0}
 .tikCaption{font-size:.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:12px 0 6px}
 .tikHint{color:var(--muted);display:block;text-align:center;line-height:1.55;font-size:.82rem;margin:10px 0 2px}
-#player.tikDock{padding-right:60px}
-.tikDock .now{gap:12px}
-.tikDock .now .openTrack{justify-content:flex-start;overflow:hidden}
-.tikDock iframe.tt{width:72px;height:76px;margin:0;border-radius:9px;flex:none}
-.tikDock .endDock{position:absolute;right:10px;top:50%;transform:translateY(-50%)}
+body.hasTikDock{--dock:166px}
+#player.tikDock{height:166px;display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,38vw,460px) minmax(0,1fr);gap:14px;padding:8px 14px}
+.tikDock .openTrack{min-width:0;justify-content:flex-start;padding:0 6px}
+.tikDock .title{width:100%}
+.tikDock .title small{font-size:.8rem;white-space:normal;overflow-wrap:anywhere}
+.tikDock iframe.tt{width:100%;height:148px;margin:0;border-radius:10px}
+.dockActions{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.mobileSound{display:none}
 @media(max-width:850px){
- #player.tikDock{padding-right:35px}
- .tikDock .now{gap:7px}
- .tikDock iframe.tt{width:46px;height:50px;border-radius:7px}
- .tikDock .endDock{right:1px;width:33px}
- .tikDock .transport .ib:not(.mainPlay){width:34px}
+ body.hasTikDock{--dock:calc(274px + var(--foot))}
+ #player.tikDock{height:196px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:42px 138px;gap:3px;padding:4px 7px 8px}
+ .tikDock .openTrack{min-height:40px;padding:0 3px}
+ .tikDock .title{gap:0}
+ .tikDock .title strong{font-size:.86rem}
+ .tikDock .title small{font-size:.74rem;white-space:nowrap;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+ .tikDock iframe.tt{grid-column:1/-1;grid-row:2;height:138px}
+ .dockActions .ib{width:35px;height:40px}
+ .dockActions [data-act=queue]{display:none}
+ .console:has(.mobileSound){flex-direction:row;gap:0}
+ .mobileSound{display:inline-flex;color:var(--pale);width:32px}
 }
-@media(max-width:385px){.tikDock .transport [data-act=prev]{display:none}}
