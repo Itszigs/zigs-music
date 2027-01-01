@@ -333,20 +333,107 @@ const submit=label=>`<button class="primary wide" type="submit">${html(label)}</
 const choice=(act,glyph,label,sub='',extra='')=>`<button class="choice" data-act="${act}" ${extra}>${icon(glyph,22)}<span class="title"><strong>${html(label)}</strong>${sub?`<small>${html(sub)}</small>`:''}</span></button>`;
 const fileTypes='audio/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus';
 const isAudio=f=>!!f&&(f.type.startsWith('audio/')||['video/mp4','video/quicktime','video/webm'].includes(f.type)||/\.(mp3|m4a|flac|wav|ogg|aac|opus|aiff|weba|mp4|mov|webm)$/i.test(f.name));
+class SoundError extends Error{}
+const directField=()=>`<label class="field">Direct audio or video URL <span>(optional)</span><input id="mediaUrl" type="url" autocomplete="off" placeholder="https://example.org/sound.mp3" maxlength="4096"></label>
+<label class="trust" id="rightsRow" style="display:none"><input type="checkbox" id="rights"><span>This is my own recording or a public-domain sound.<small>Use a direct HTTPS file link that allows browser downloads. Up to 64 MB.</small></span></label>`;
+function watchDirect(){
+ const input=$('mediaUrl');if(!input)return;
+ input.oninput=()=>{
+  const active=!!input.value.trim();
+  $('rightsRow').style.display=active?'flex':'none';
+  $('rights').checked=false;$('rights').required=active;
+  if($('attachment'))$('attachment').required=!active&&formAction==='attachSound';
+ };
+}
+function asWave(buffer){
+ const channels=Math.min(2,buffer.numberOfChannels),rate=buffer.sampleRate;
+ const size=buffer.length*channels*2;
+ if(!channels||!size||size>96*1024*1024)throw new SoundError('Choose a shorter clip with an audio track.');
+ const data=new DataView(new ArrayBuffer(44+size));
+ function tag(at,s){for(let i=0;i<s.length;i++)data.setUint8(at+i,s.charCodeAt(i))}
+ tag(0,'RIFF');data.setUint32(4,size+36,true);tag(8,'WAVEfmt ');data.setUint32(16,16,true);
+ data.setUint16(20,1,true);data.setUint16(22,channels,true);data.setUint32(24,rate,true);
+ data.setUint32(28,rate*channels*2,true);data.setUint16(32,channels*2,true);data.setUint16(34,16,true);
+ tag(36,'data');data.setUint32(40,size,true);
+ for(let c=0;c<channels;c++){
+  const samples=buffer.getChannelData(c);
+  for(let i=0;i<samples.length;i++){
+   const x=Math.max(-1,Math.min(1,samples[i]));
+   data.setInt16(44+2*(i*channels+c),Math.round(x*(x<0?32768:32767)),true);
+  }
+ }
+ return data.buffer;
+}
+const maxClip=64*1024*1024;
+async function soundFile(file,form){
+ if(!file||!file.type.startsWith('video/')&&!/\.(mp4|mov|webm)$/i.test(file.name))return file;
+ if(file.size>maxClip)throw new SoundError('Choose a video under 64 MB or import its audio file.');
+ form.querySelector('[type=submit]').textContent='Extracting audio…';
+ try{
+  const ctx=new OfflineAudioContext(2,1,44100);
+  const buffer=await ctx.decodeAudioData(await file.arrayBuffer());
+  return new File([asWave(buffer)],file.name.replace(/\.[^.]+$/,'')+'.wav',{type:'audio/wav'});
+ }catch(e){
+  if(e instanceof SoundError)throw e;
+  throw new SoundError('This browser could not extract the audio. Try an MP4 with AAC sound or an audio file.');
+ }
+}
+async function downloadSound(value,form){
+ if(!$('rights')?.checked)throw new SoundError('Confirm the recording is yours or in the public domain.');
+ let url;try{url=new URL(value)}catch{}
+ if(!url||url.protocol!=='https:'||url.username||url.password||Library.parseLink(value))throw new SoundError('Paste a direct HTTPS audio or video file URL, not a share page.');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
+ const cancel=()=>controller.abort();
+ modal.addEventListener('close',cancel,{once:true});
+ try{
+  const label=form.querySelector('[type=submit]');label.textContent='Saving sound…';
+  const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,cache:'no-store'});
+  if(!r.ok||!r.body)throw new SoundError('The file is unavailable. Choose a file from your device.');
+  const mime=(r.headers.get('content-type')||'').split(';')[0].toLowerCase();
+  const ext=({'audio/mpeg':'mp3','audio/mp3':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/flac':'flac','audio/aac':'aac','video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','audio/webm':'weba'})[mime];
+  if(typeof ext!=='string')throw new SoundError('This address did not return a supported media file. Choose the file from your device instead.');
+  const length=Number(r.headers.get('content-length')),chunks=[];
+  if(length>maxClip)throw new SoundError('This file exceeds 64 MB.');
+  const reader=r.body.getReader();let total=0;
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   total+=value.length;
+   if(total>maxClip)throw new SoundError('This file exceeds 64 MB.');
+   chunks.push(value);
+   label.textContent='Saving '+(total/1048576).toFixed(1)+' MB';
+  }
+  if(!total)throw new SoundError('This file is empty.');
+  return new File(chunks,'Sound.'+ext,{type:mime});
+ }catch(e){
+  if(e instanceof SoundError)throw e;
+  throw new SoundError('This site did not allow the download or the connection failed. Choose a file from your device.');
+ }finally{clearTimeout(timer);controller.abort();modal.removeEventListener('close',cancel)}
+}
+async function attachment(form){
+ const local=$('attachment')?.files[0],url=$('mediaUrl')?.value.trim();
+ if(local&&url)throw new SoundError('Choose either a file or a direct URL.');
+ const file=url?await downloadSound(url,form):local;
+ if(!modal.open||!form.isConnected)throw new SoundError('Cancelled');
+ if(file&&(!isAudio(file)||!file.size))throw new SoundError('Choose an audio or video file.');
+ const result=await soundFile(file,form);
+ if(!modal.open||!form.isConnected)throw new SoundError('Cancelled');
+ return result;
+}
 function importDialog(kind='audioImport'){
   const local=kind==='audioImport',music=kind==='musicImport';
   if(currentView!=='library')navigate('library');
   show('Import music',`<div class="chips tabs">${[['tikImport','TikTok'],['audioImport','Files'],['musicImport','Music links']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
     <form>${local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio or video</strong><small>MP3, M4A, WAV, MP4, MOV or WebM</small>
       <input id="files" type="file" accept="${fileTypes}" multiple required></label>
-      ${para('Zigs plays the sound in the bottom player. Files stay in this browser. Choose files you have permission to use.')}${submit('Import and play')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
+      ${para('Zigs extracts audio from supported videos up to 64 MB. Only the sound stays in this browser.')}${submit('Import and play')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
     `${field(music?'Spotify or Apple Music link':'TikTok link','url','',music?'Paste a track, album or playlist link':'Paste a TikTok share link','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
     ${field('Title <span>(optional)</span>','name','','Give it a name','maxlength="100"')}
     <label class="field">Your audio or video<input type="file" id="attachment" accept="${fileTypes}" ${music?'required':''}></label>
-    ${para(music?'Zigs plays your own file and keeps the link for reference.':'Use a full TikTok post link for embedded playback. For a sound page or short link, add your own file to play the audio here.')}
+    ${music?'':directField()}
+    ${para(music?'Zigs plays your own file and keeps the link for reference.':'Add a file or direct media URL to save the sound offline. A TikTok post link alone opens the embedded player.')}
     ${submit('Import and play')}`}</form>`,kind);
   if(local)$('files').onchange=e=>{$('pickLabel').textContent=e.target.files.length===1?e.target.files[0].name:e.target.files.length+' files selected'};
-  else $('url').focus();
+  else {$('url').focus();watchDirect()}
 }
 function libraryAfterImport(items,key,message){
   if(listById(group)){
@@ -358,7 +445,7 @@ async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
   if(key==='attachSound'){
-    const file=$('attachment').files[0], saved=get(id);
+    const file=await attachment(form), saved=get(id);
     if(!saved||!isAudio(file)||!file.size)return error('Choose an audio or video file.');
     const updated={...saved,blob:file,ext:file.name.split('.').pop()};
     await change([updated]);if(current===id)stop();
@@ -366,6 +453,10 @@ async function handleSubmit(form){
   }else if(key==='audioImport'){
     const files=[...$('files').files];
     if(!files.length||files.some(f=>!isAudio(f)||!f.size))return error('Choose one or more nonempty audio or video files.');
+    for(let i=0;i<files.length;i++){
+      files[i]=await soundFile(files[i],form);
+      if(!form.isConnected||!modal.open)return;
+    }
     const now=Date.now();
     const added=files.map((f,i)=>({id:newId(),name:f.name.replace(/\.[^.]+$/,'')||f.name,blob:f,ext:f.name.split('.').pop(),fav:false,art:(i+tracks.length)%6,imported:now-i}));
     await change(added);
@@ -374,7 +465,7 @@ async function handleSubmit(form){
   }else if(key==='tikImport'||key==='musicImport'){
     const link=Library.parseLink($('url').value);
     if(!link||((key==='tikImport')!==(link.source==='TikTok')))return error(key==='tikImport'?'Paste a TikTok video, photo, sound or share link.':'Paste a link from open.spotify.com or music.apple.com.');
-    const file=$('attachment')?.files[0];
+    const file=await attachment(form);
     if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio or video file.');
     await ready;
     if(key==='musicImport'&&!file)return error('Choose your audio or video file.');
@@ -389,7 +480,7 @@ async function handleSubmit(form){
     try{await saveProfile(form)}catch(e){return error(e.message)}modal.close();render();toast('Profile updated');
   }else if(key==='editTrack'){
     if(!name)return error('Enter a title.');
-    const file=$('attachment')?.files[0];
+    const file=await attachment(form);
     if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio or video file.');
     const t={...get(id),name,...(file?{blob:file,ext:file.name.split('.').pop()}:{})};
     await change([t]);if(current===t.id){if(file)stop();else mediaInfo(t)}
@@ -412,7 +503,7 @@ function details(t){
     ${choice('lyrics','note','Lyrics',t.lyrics?'Open saved lyrics':'Find online or import LRC / TXT',idArg(t))}
     ${choice('toList','playlist','Add to playlist','',idArg(t))}
     ${listById(group)?choice('removeFrom','close','Remove from playlist','',idArg(t)):''}
-    ${t.blob?choice('saveFile','file','Save original file','Your original file',idArg(t)):''}
+    ${t.blob?choice('saveFile','file','Save audio file','Audio stored in this browser',idArg(t)):''}
     ${btn('delete','Delete from library','','danger',idArg(t))}`,'editTrack',t.id);
 }
 function listForm(id='',add=''){
@@ -431,7 +522,7 @@ function attachSound(t){
   show('Add sound',`<form><strong>${html(t.name)}</strong>
    ${para('Choose your own audio or video to play this sound in Zigs. Your file stays in this browser.')}
    <label class="field">Audio or video<input type="file" id="attachment" accept="${fileTypes}" required></label>
-   ${submit('Save and play')}</form>`,'attachSound',t.id);
+   ${directField()}${submit('Save and play')}</form>`,'attachSound',t.id);watchDirect();
 }
 function openSource(t){
   const parsed=Library.parseLink(t.url);
@@ -806,7 +897,10 @@ modal.addEventListener('close',()=>{if(!modal.open){modal.replaceChildren();form
 modal.onsubmit=async e=>{
   e.preventDefault();const button=e.target.querySelector('button[type=submit]');
   if(button.disabled)return;button.disabled=true;
-  try{await handleSubmit(e.target)}catch(err){failed(err)}finally{button.disabled=false}
+  const label=button.textContent;
+  try{await handleSubmit(e.target)}catch(err){
+    if(modal.open&&button.isConnected){if(err instanceof SoundError)error(err.message);else failed(err)}
+  }finally{button.disabled=false;button.textContent=label}
 };
 document.addEventListener('input',e=>{
   if(e.target.classList.contains('seek')&&Number.isFinite(audio.duration))audio.currentTime=audio.duration*e.target.value/1000;
