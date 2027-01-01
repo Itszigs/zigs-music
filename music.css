@@ -176,40 +176,9 @@ iframe{display:block;border:none;margin:0 auto 15px;border-radius:12px;backgroun
 .trust{display:flex;align-items:flex-start;gap:11px;cursor:pointer;font-size:.92rem;margin:18px 0}
 .trust input{width:18px;height:18px;accent-color:var(--pale);margin:2px 0;cursor:pointer}
 .trust small{display:block;font-size:.82rem;margin-top:3px;color:var(--muted)}
-.pickCard{position:relative}
-.pickOpen{width:100%;display:block;text-align:left}
-.pickOpen small{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib.pickSave{position:absolute;top:8px;right:8px;width:36px;height:36px;color:white;background:#080b10cc;backdrop-filter:blur(10px)}
-.ib.pickSave:hover{background:#172539;color:var(--pale)}
-iframe.service[src*="spotify.com/embed/track"]{height:160px}
 #lineFile{width:100%;font-size:.875rem;margin:4px 0 16px}
 #lyricView{position:relative;overflow-y:auto;overscroll-behavior:contain;max-height:42vh;margin:16px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:1.18rem;font-weight:650;scrollbar-width:thin}
 #lyricView.timed{height:36vh;padding:14vh 0;mask-image:linear-gradient(transparent,black 15%,black 85%,transparent)}
 #lyricView button{display:block;text-align:left;width:100%;font-size:1.32rem;font-weight:700;letter-spacing:-.03em;padding:8px 0;color:#9da6b1;transition:color .35s,transform .35s;transform-origin:left center;transform:scale(.94);overflow-wrap:anywhere}
 #lyricView button.lit{color:var(--pale);transform:scale(1)}
 #lyricView button:hover{color:white}
-.pickCard{--tint:#729ec5;background:linear-gradient(180deg,color-mix(in srgb,var(--tint) 14%,#101216),#12161c);padding:7px 7px 12px;border-radius:16px;border:1px solid #ffffff0f;transition:border-color .25s ease}
-.pickCard.tone0{--tint:#c78986}.pickCard.tone1{--tint:#97a9be}.pickCard.tone2{--tint:#a08dbd}.pickCard.tone3{--tint:#97bdb6}.pickCard.tone4{--tint:#b4a58a}
-.pickCard .tilepic{border-radius:10px;box-shadow:0 6px 16px #0003}
-.pickCard:hover .albumArt{filter:none;transform:none}
-.pickCard:hover{border-color:var(--tint)}
-.pickCard strong,.pickCard small{padding-inline:4px}
-.pickCard small{color:#b4bfce}
-.pickCard .ib.pickSave{top:14px;right:14px;background:#0b111bdd;color:var(--pale);border:1px solid #ffffff25}
-.fullCatalog{display:inline-flex;align-items:center;gap:6px;color:var(--pale);font-size:.87rem;font-weight:600;text-decoration:none}
-.fullCatalog:hover{text-decoration:underline}
-.musicNote{display:grid;place-items:center;background:#1a2938;color:var(--pale);width:46px;height:46px;flex:none;border-radius:8px}
-#results .muted{font-size:.86rem}
-#results .spread{flex-wrap:wrap;gap:8px}
-.spotifyMode #player{grid-template-columns:1fr minmax(340px,760px) 1fr;gap:14px;padding-block:8px;background:#101318fa}
-.spotifyMode #player iframe{width:100%;height:80px;margin:0;min-width:0}
-.dockLabel,#dockActions{display:flex;align-items:center;gap:8px}
-.dockLabel{font-weight:700;font-size:.95rem;color:var(--pale)}
-#dockActions{justify-content:flex-end}
-@media(max-width:850px){
- body.spotifyMode{--dock:calc(213px + var(--foot))}
- .spotifyMode #player{height:134px;display:grid;grid-template-columns:1fr auto;grid-template-rows:36px 80px;gap:2px;padding:4px 7px 8px}
- .spotifyMode #player iframe{grid-column:1/-1;grid-row:2}
- .dockLabel{padding-left:6px;font-size:.85rem}
- #dockActions .ib,#dockActions .textbtn{height:36px}
-}
