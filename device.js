@@ -133,6 +133,35 @@ const Device=(()=>{
    return new Blob([ftyp,box('moov',[mvhd,track]),box('mdat',packets)],{type:'audio/mp4'});
   }catch{return null}
  }
- return {resolve,fromShare,remember,recall,audioOnly};
+ // Opt-in repair for screen recordings. Only remove digital silence in
+ // both channels, preserving quiet passages and a tiny margin at each cut.
+ function trimRecording(buffer){
+  const rate=buffer.sampleRate,n=buffer.length;
+  const left=buffer.getChannelData(0),right=buffer.numberOfChannels>1?buffer.getChannelData(1):left;
+  const pad=Math.ceil(rate*.003),edge=Math.ceil(rate*.08),gap=Math.ceil(rate*.5);
+  let last=-1,from=0;
+  const spans=[];
+  for(let i=0;i<n;i++){
+   if(Math.abs(left[i])<.00012&&Math.abs(right[i])<.00012)continue;
+   if(last<0)from=i>=edge?i-pad:0;
+   else if(i-last-1>=gap){
+    spans.push([from,last+1+pad]);
+    from=i-pad;
+   }
+   last=i;
+  }
+  if(last<0)return null;
+  spans.push([from,n-last-1>=edge?last+1+pad:n]);
+  // This buffer was decoded solely for this conversion. Compact in place
+  // to avoid another full copy of the recording on mobile.
+  const channels=left===right?[left]:[left,right];
+  let length=0;
+  for(const [a,b] of spans){
+   for(const data of channels)data.copyWithin(length,a,b);
+   length+=b-a;
+  }
+  return {sampleRate:rate,numberOfChannels:channels.length,length,getChannelData:i=>channels[i].subarray(0,length)};
+ }
+ return {resolve,fromShare,remember,recall,audioOnly,trimRecording};
 })();
 if(typeof module!=='undefined')module.exports=Device;

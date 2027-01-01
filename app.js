@@ -3,6 +3,7 @@
 const $ = id=> document.getElementById(id);
 const html = s=> String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const icons={
+  local:'M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z M12 6v8 M9 11l3 3 3-3 M11 18h2',
   pip:'M9 19H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M12 12h10v8H12zM6 8l3 3m0-3v3H6',
   share:'M12 15V2m-5 5 5-5 5 5M6 10H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1h-2',
   screen:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M10 9l5 3-5 3Z',
@@ -316,7 +317,7 @@ function libraryPage(){
 function rows(items){
   return `<div class="rows">${items.map((t,i)=>{
     const src=t.source||t.ext?.toUpperCase()||'Audio';
-    const extra=t.blob&&t.source==='TikTok'?' · On device':!t.blob&&t.url&&Library.parseLink(t.url)?.id.startsWith('tt:s:')?' · Connect post':t.creator?' · '+t.creator:t.source&&t.blob?' · In Zigs':t.url?' · In-app player':' · Local file';
+    const extra=t.blob&&t.source==='TikTok'?' · On device':!t.blob&&t.url&&Library.parseLink(t.url)?.id.startsWith('tt:s:')?' · Connect post':t.source==='TikTok'?' · Online':t.creator?' · '+t.creator:t.source&&t.blob?' · In Zigs':t.url?' · In-app player':' · Local file';
     return `<article class="track ${t.id===current?'current':''}" data-track="${html(t.id)}">
       <button class="openTrack" data-act="open" ${idArg(t)} aria-label="Play ${html(t.name)}">
       <span class="thumb">${trackCover(t)}<span>${icon('play',18)}</span></span>
@@ -381,20 +382,26 @@ function asWave(buffer){
  return data.buffer;
 }
 const maxClip=64*1024*1024;
-async function soundFile(file,form){
- if(!file||!file.type.startsWith('video/')&&!/\.(mp4|mov|webm)$/i.test(file.name))return file;
+const isVideo=file=>!!file&&(file.type.startsWith('video/')||/\.(mp4|mov|webm)$/i.test(file.name));
+async function soundFile(file,form,trim=false){
+ if(!isVideo(file))return file;
  if(file.size>maxClip)throw new SoundError('Choose a video under 64 MB or import its audio file.');
- form.querySelector('[type=submit]').textContent='Extracting audio…';
+ form.querySelector('[type=submit]').textContent=trim?'Removing gaps…':'Extracting audio…';
  try{
   const bytes=await file.arrayBuffer();
   const aac=Device.audioOnly(bytes);
-  if(aac)return new File([aac],file.name.replace(/\.[^.]+$/,'')+'.m4a',{type:'audio/mp4'});
+  if(aac&&!trim)return new File([aac],file.name.replace(/\.[^.]+$/,'')+'.m4a',{type:'audio/mp4'});
+  if(trim&&aac&&aac.size>12*1024*1024)throw new SoundError('Try a shorter recording or turn off gap removal.');
   const ctx=new OfflineAudioContext(2,1,44100);
-  const buffer=await ctx.decodeAudioData(bytes);
+  let buffer=await ctx.decodeAudioData(aac?await aac.arrayBuffer():bytes);
+  if(trim){
+   buffer=Device.trimRecording(buffer);
+   if(!buffer)throw new SoundError('This recording is silent. Choose a clip that includes sound.');
+  }
   return new File([asWave(buffer)],file.name.replace(/\.[^.]+$/,'')+'.wav',{type:'audio/wav'});
  }catch(e){
   if(e instanceof SoundError)throw e;
-  throw new SoundError('This browser could not extract the audio. Try an MP4 with AAC sound or an audio file.');
+  throw new SoundError(trim?'Couldn’t remove the gaps. Turn off gap removal or choose an audio file.':'This browser could not extract the audio. Try an MP4 with AAC sound or an audio file.');
  }
 }
 async function downloadSound(value,form){
@@ -449,6 +456,32 @@ function fullPost(value){
  return /^\d{10,24}$/.test(raw)?tikLink('https://www.tiktok.com/video/'+raw):tikLink(raw);
 }
 async function offerConnection(){
+ const local=location.hash.match(/^#local=(\d{6})$/);
+ if(local&&unlockKey&&ready){
+  const active=ready;
+  await active;
+  if(!unlockKey||active!==ready||modal.open||location.hash!==local[0])return;
+  history.replaceState(null,'',location.pathname+location.search);
+  navigate('library','tiktok');
+  pendingTik=null;
+  const code=local[1],label='TikTok · '+code;
+  const matches=tracks.filter(t=>{
+   if(t.source!=='TikTok')return false;
+   const post=tikLink(t.url);
+   return post?.embed?post.id.endsWith(code):!t.url&&t.name===label;
+  });
+  if(matches.length>1){
+   return show('Choose the matching track',matches.map(t=>choice(t.blob?'open':'localTik',t.blob?'play':'local',t.name,t.url||'On device',idArg(t))).join(''));
+  }
+  const t=matches[0];
+  if(t?.blob)return show('Already on this device',choice('open','play',t.name,'Play saved audio',idArg(t)));
+  localTik(t);
+  if(!t){
+   $('offlineTitle').value=label;
+   $('localHint').textContent='No matching post in this browser. Save a new sound here or open this link in your original browser and profile.';
+  }
+  return;
+ }
  const link=location.hash.match(/^#connect=(vm|vt)\.([\w-]{3,80})\.(\d{10,24})$/);
  if(!link||!unlockKey||!ready)return;
  const active=ready;
@@ -571,11 +604,11 @@ function previewPost(post,short){
   show('Is this it?',`<div class="tikPreview">${postFrame(post)}</div>
    <div class="tikCaption">${html(saved?.name||post.creator||'TikTok video')} · ${html(post.id.split(':').pop().slice(-6))}</div>
    ${modeChoice()}
-   <form>${submit('Yes, save and play')}
+   <form>${submit(saved?.blob?'Yes, play saved audio':'Yes, play online')}
     ${btn('tikImport','No, try another link','','secondary wide')}
    </form>
-   <small class="tikHint">Links play online. Add your video or audio to listen offline.</small>
-   ${btn('localTik','Save from Photos or Files','file','secondary wide',saved?idArg(saved):'')}`,'confirmTik');
+   ${saved?.blob?'':`<small class="tikHint">TikTok may pause when you switch apps. Add the file for background playback.</small>
+   ${btn('localTik','Save from Photos or Files','local','secondary wide',saved?idArg(saved):'')}`}`,'confirmTik');
 }
 async function saveTik(form){
  const draft=pendingTik;
@@ -612,21 +645,52 @@ function localTik(t){
  const target=t||(link&&existingPost(link,short));
  if(target?.blob){modal.close();return start(target,tracks)}
  if(embedded&&embedded.track.id===target?.id)controlTik(false);
- pendingTik={post:link,short,savedId:target?.id};
+ const draft=pendingTik={post:link,short,savedId:target?.id};
  show('Save on this device',`<form>
+ <p id="localHint" class="localHint">${link?'TikTok can pause when you switch apps. Choose the matching file once to play its audio directly in Zigs.':'Add a recording for offline and background listening.'} Leave the browser tab open.</p>
  <label class="pick localPick">${icon('file',25)}<strong id="pickLabel">Choose from Photos or Files</strong>
- <small>Video up to 64 MB or an audio file</small>
+ <small id="fileStatus" role="status">Video up to 64 MB or an audio file</small>
  <input id="attachment" type="file" accept="${fileTypes}" required></label>
+ <label id="trimRow" class="trust" hidden><input type="checkbox" id="trimGaps"><span>Remove silent gaps<small>Trim silent ends and gaps of half a second or longer in screen recordings.</small></span></label>
  ${field('Sound name','offlineTitle',target?.name||'','Name this sound','maxlength="100"')}
  ${link?`<small class="linkedPost">${icon('link',16)}${html(link.url)}</small>`:
  field('TikTok link <span>(optional)</span>','localUrl','','No link needed','maxlength="2400" autocomplete="off"')}
- <small class="tikHint">Zigs saves the sound in this browser for offline play. Your file stays on this device. Clearing site data removes it.</small>
+ <small class="tikHint">Only the audio is saved in this browser. Clearing site data removes it.</small>
  ${submit('Save and play')}</form>`,'localTik',target?.id);
- $('attachment').onchange=()=>{
-   const f=$('attachment').files[0];
-   $('pickLabel').textContent=f?.name||'Choose from Photos or Files';
-   if(f&&!$('offlineTitle').value.trim())$('offlineTitle').value=f.name.replace(/\.[^.]+$/,'').slice(0,100);
+ const form=modal.querySelector('form'),submitBtn=form.querySelector('[type=submit]');
+ const attachmentInput=$('attachment'),trim=$('trimGaps'),label=$('fileStatus');
+ submitBtn.disabled=true;
+ // Do the expensive extraction before the save tap so the audio element
+ // can play synchronously in that gesture, including on iPhone.
+ const prepare=async()=>{
+  const f=attachmentInput.files[0],job=draft.job={};
+  draft.prepared=null;
+  submitBtn.disabled=true;submitBtn.textContent='Save and play';
+  $('error').textContent='';
+  $('trimRow').hidden=!isVideo(f);
+  $('pickLabel').textContent=f?.name||'Choose from Photos or Files';
+  label.textContent='Video up to 64 MB or an audio file';
+  if(!f)return;
+  if(!isAudio(f)||!f.size)return error('Choose an audio or video file.');
+  if(!$('offlineTitle').value.trim())$('offlineTitle').value=f.name.replace(/\.[^.]+$/,'').slice(0,100);
+  const active=()=>draft===pendingTik&&job===draft.job&&modal.open;
+  label.textContent='Preparing audio…';
+  try{
+   const sound=await soundFile(f,form,trim.checked);
+   await ready;
+   if(!active())return;
+   if(!db)throw new SoundError('Enable browser storage before saving for offline play.');
+   draft.prepared={file:sound,source:f};
+   const bytesPerSecond=sound.type==='audio/wav'&&isVideo(f)?new DataView(await sound.slice(0,44).arrayBuffer()).getUint32(28,true):0;
+   if(!active())return;
+   label.textContent=bytesPerSecond?'Ready · '+((sound.size-44)/bytesPerSecond).toFixed(1)+' seconds':'Ready for playback';
+   submitBtn.disabled=false;
+  }catch(e){
+   if(active()){label.textContent='Choose a file or change the settings';error(e instanceof SoundError?e.message:'Couldn’t open this file. Try another recording.')}
+  }finally{if(active())submitBtn.textContent='Save and play'}
  };
+ attachmentInput.onchange=()=>{trim.checked=false;return prepare()};
+ trim.onchange=prepare;
 }
 async function saveLocalTik(form){
  const draft=pendingTik;
@@ -634,10 +698,9 @@ async function saveLocalTik(form){
  const link=raw?fullPost(raw):draft?.post;
  if(raw&&!link)return error('Enter a TikTok link or leave the link blank.');
  const short=draft?.short||(link?.id.startsWith('tt:s:')?link:null);
- await ready;
+ const prepared=draft?.prepared;
+ const file=prepared&&prepared.source===$('attachment').files[0]?prepared.file:await attachment(form);
  if(!db)return error('Enable browser storage before saving for offline play.');
- if(!form.isConnected||draft!==pendingTik||!modal.open)return;
- const file=await attachment(form);
  if(!file||!file.size)return error('Choose a video or audio file.');
  if(!form.isConnected||draft!==pendingTik||!modal.open)return;
  const known=short&&Device.recall(storage,short);
@@ -652,14 +715,19 @@ async function saveLocalTik(form){
   imported:Math.max(Date.now(),(tracks[0]?.imported||0)+1)};
  if(ref){item.url=ref.url;item.creator=ref.creator||old?.creator||''}
  if(short)item.shortUrl=short.url;
- await change([item]);
- if(short&&post)Device.remember(storage,short,post);
- if(!form.isConnected||draft!==pendingTik||!modal.open)return;
- const at=embedded?.track.id===id&&!embedded.ended?embedded.position:0;
- const sequence=current===id?queue():tracks;
- if(current===id)stop();
- libraryAfterImport([item],'tiktok','Saved on this device');
- return start(item,sequence,at);
+ const at=embedded?.track.id===id&&!embedded.ended&&embedded.position<embedded.duration-1?embedded.position:0;
+ const sequence=current===id?queue():[item,...tracks.filter(t=>t.id!==id)];
+ $('attachment').disabled=true;$('trimGaps').disabled=true;
+ try{
+  return await start(item,sequence,at,async()=>{
+   await change([item]);
+   if(short&&post)Device.remember(storage,short,post);
+   if(!form.isConnected||draft!==pendingTik||!modal.open){render();return}
+   libraryAfterImport([item],'tiktok','Saved on this device');
+  });
+ }finally{
+  if(form.isConnected&&draft===pendingTik){$('attachment').disabled=false;$('trimGaps').disabled=false}
+ }
 }
 function importDialog(kind='audioImport'){
   pendingTik=null;
@@ -964,7 +1032,7 @@ function tikControls(){
  const player=$('player'),t=get(current)||embedded.track;
  player.querySelector('.title strong').textContent=t.name;
  player.querySelector('.title small').textContent=embedded.status||
-  (embedded.muted||embedded.silent?'Use the speaker button to unmute':t.creator||'TikTok');
+  (embedded.muted||embedded.silent?'Muted':t.creator||'TikTok · Online');
 }
 function tikEvent(m){
  const p=embedded;
@@ -1060,7 +1128,10 @@ function openSource(t,sequence,play=true,preview=null){
  <div class="soundPanel">
  <div class="transport">${ib('mute','Mute','speaker','',18)}${jumpButton(false)}${ib('play','Play','play','mainPlay',23)}${jumpButton(true)}${ib('queue','Play queue','queue','',18)}</div>
  ${timeline()}
- <button type="button" class="pipHint" data-act="pipHelp">${icon('pip',17)} Picture in Picture help</button></div>
+ <div class="soundActions">
+  ${btn('localTik','Background audio','local','pipHint saveSound',idArg(t))}
+  <button type="button" class="pipHint" data-act="pipHelp" aria-label="Picture in Picture help">${icon('pip',17)} PiP help</button>
+ </div></div>
  <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('pipHelp','Picture in Picture help','pip','pipToggle',20,'aria-expanded="false"')}${ib('closeDock','Close player','close','endDock',18)}</div>
  <div class="pipSteps" role="status" hidden><span>Play the video in fullscreen. If you see Picture in Picture, tap it. On iPhone, swipe the floating video to the side to just listen.</span>${btn('pipHelp','Got it','','textbtn')}</div>`;
  const mount=player.querySelector('.tikMount');
@@ -1338,9 +1409,9 @@ function renderPlayer(){
   $('player').dataset.shown=current||'';
   $('player').innerHTML=`<div class="now"><button class="openTrack" data-act="${t?'expand':'library'}" aria-label="${t?'Now playing':'Choose from library'}">
     ${t?trackCover(t):`<span class="blankArt">${icon('wave',26)}</span>`}
-    <span class="title"><strong>${html(t?.name||'Ready to play')}</strong><small>${html(t?.source|| (t?'Local file':'Choose from library'))}</small></span></button>
+    <span class="title"><strong>${html(t?.name||'Ready to play')}</strong><small>${html(t?.blob&&t.source==='TikTok'?'On device':t?.source||(t?'Local file':'Choose from library'))}</small></span></button>
     ${t?ib('like',t.fav?'Unlike':'Like','heart',t.fav?'liked':'',18,idArg(t)):''}</div>
-    <div class="console">${audio.muted||!audio.volume?ib('mute','Unmute audio','muted','mobileSound',18):''}${transport()}${timeline()}</div>
+    <div class="console${t?.blob&&t.source==='TikTok'?' savedTik':''}">${audio.muted||!audio.volume?ib('mute','Unmute audio','muted','mobileSound',18):''}${transport()}${timeline()}</div>
     <div class="tools">${ib('queue','Play queue','queue')}${ib('mute',audio.muted||!audio.volume?'Unmute':'Mute',audio.muted||!audio.volume?'muted':'speaker')}
     <input type="range" aria-label="Volume" id="volume" max="100" value="${audio.muted?0:audio.volume*100}">
     ${ib('expand','Now playing','expand','',19)}</div>`;
@@ -1466,14 +1537,14 @@ function stop(){
   mediaState(false);
   try{navigator.mediaSession.metadata=null}catch{}
 }
-async function start(t,sequence,at=0){
+async function start(t,sequence,at=0,save=null){
   if(!t)return importDialog('audioImport');
   if(!t.blob)return openSource(t,sequence);
   requestPlayback();
   if(sequence)playingList=sequence.filter(canQueue).map(t=>t.id);
   storage.set('lastQueue',JSON.stringify(playingList));
 
-  if(current!==t.id){
+  if(current!==t.id||embedded){
     if(embedded)stop();
     storage.set('resume','null');
     loadTrack(t,at);
@@ -1484,10 +1555,21 @@ async function start(t,sequence,at=0){
       },{once:true});
     }
   }
-  try{
-    await audio.play();if(current!==t.id||embedded)return;remember(t);
-    if(currentView==='home')homePage();
-  }catch(e){if(e.name==='NotAllowedError')toast('Ready to play. Tap Play below.');else if(e.name!=='AbortError')error('This file couldn’t play. Try an MP3 or M4A supported by your browser.')}
+  const src=audio.src;
+  // Start during the tap. A slow storage write must not consume the gesture.
+  const attempt=(async()=>{try{await audio.play();return null}catch(e){return e}})();
+  if(save){
+    try{await save()}catch(e){
+      if(audio.src===src){stop();storage.set('resume','null');render()}
+      throw e;
+    }
+  }
+  const problem=await attempt;
+  if(current!==t.id||embedded||src!==audio.src)return;
+  if(!problem){
+    remember(t);if(currentView==='home')homePage();
+  }else if(problem.name==='NotAllowedError')toast('Ready to play. Tap Play below.');
+  else if(problem.name!=='AbortError')error('This file couldn’t play. Try an MP3 or M4A supported by your browser.');
   renderPlayer();
   document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
 }
