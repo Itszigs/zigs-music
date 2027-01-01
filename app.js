@@ -147,7 +147,7 @@ function render(){
   const home=currentView==='home',search=currentView==='search';
   const title=home?'Home':search?'Search':'Your Library';
   $('head').innerHTML=`<h1>${title}</h1>
-   ${home?`<button class="find" data-act="search">${icon('search',19)}Search Spotify or your library<kbd>/</kbd></button>`:''}
+   ${home?`<button class="find" data-act="search">${icon('search',19)}Search Spotify<kbd>/</kbd></button>`:''}
    ${currentView==='library'?btn('import','Import','plus','primary','id="import"'):''}
    ${ib('appearance','Appearance','stars','cosmic')}
    <button class="avatar" aria-label="Profile" title="${html(profile||'Profile')}" data-act="profile">${avatarContent(avatar,profile)}</button>`;
