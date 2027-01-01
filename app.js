@@ -3,6 +3,7 @@
 const $ = id=> document.getElementById(id);
 const html = s=> String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const icons={
+  pip:'M9 19H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M12 12h10v8H12zM6 8l3 3m0-3v3H6',
   share:'M12 15V2m-5 5 5-5 5 5M6 10H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1h-2',
   screen:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M10 9l5 3-5 3Z',
   home:'M3.3 10.1 10.7 4q1.3-1.1 2.6 0l7.4 6.1v9.1q0 1.6-1.6 1.6h-4.4v-6.2H9.3v6.2H4.9q-1.6 0-1.6-1.6z',
@@ -308,7 +309,7 @@ function libraryPage(){
     <div class="spread listHead"><h2>${html(label)}</h2><div class="line">
     ${group==='playlists'?btn('newList','New playlist','plus','textbtn'):''}
     ${list?ib('pickSongs','Choose music','plus')+ib('editList','Edit playlist','more'):''}
-    ${group!=='playlists'&&items.some(t=>t.blob)?btn('playAll','Play files','play','textbtn'):''}
+    ${group!=='playlists'&&items.some(canQueue)?btn('playAll','Play all','play','textbtn'):''}
     </div></div>
     ${group==='playlists'?(lists.length?playlistGrid(lists):empty(true)):items.length?rows(items):empty(true)}`;
 }
@@ -756,10 +757,60 @@ function mediaState(playing,position,duration){
 function requestPlayback(){
  try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch{}
 }
+// The top-level page can request a media session. Only TikTok can operate
+// the actual cross-origin video, so use its public player commands.
+requestPlayback();
+function interrupted(){
+ try{return navigator.audioSession?.state==='interrupted'}catch{return false}
+}
+function switchCandidate(p){
+ return p.wantsPlay&&!p.ended&&!p.userMuted&&!p.muted&&!p.silent&&!p.buffering&&
+   !p.resume&&!interrupted()&&!document.pictureInPictureElement;
+}
+function retryOnSwitch(p){
+ const away=p.away;
+ if(!away||away.tried||!document.hidden||Date.now()-away.since>1600||!switchCandidate(p))return false;
+ // At most one request at the app switch. Never loop or seek ahead to
+ // imitate playback. Explicit pauses and media interruptions cancel it.
+ away.tried=true;
+ tikCommand('play');
+ return true;
+}
+function tikVisibility(p){
+ if(document.hidden){
+  if(!p.playing||!switchCandidate(p)||p.away)return;
+  requestPlayback();
+  mediaState(true,p.position,p.duration);
+  const away=p.away={since:Date.now(),position:p.position,tried:false};
+  // Some web views stall without sending a pause message.
+  setTimeout(()=>{
+   if(embedded===p&&p.away===away&&p.playing&&p.position===away.position)retryOnSwitch(p);
+  },1100);
+  return;
+ }
+ const away=p.away;
+ p.away=null;p.fallback=null;
+ tikControls();
+ if(!away)return;
+ if(!p.wantsPlay||p.ended||p.resume)return;
+ // Give queued player messages a chance to arrive after a frozen tab wakes.
+ // A stale Pause icon would make the first tap do the opposite of Play.
+ const at=p.position,check=p.wakeCheck={};
+ setTimeout(()=>{
+  if(embedded!==p||p.wakeCheck!==check||document.hidden||!p.wantsPlay||p.ended||p.resume||
+     p.position!==at||p.buffering||document.pictureInPictureElement)return;
+  p.wantsPlay=false;p.playing=false;p.status='Tap Play to resume';
+  tikControls();mediaState(false,p.position,p.duration);
+ },2000);
+}
 function tikCommand(type,value){
  const player=embedded;
  if(!player)return;
- if(type==='play'||type==='pause')player.wantsPlay=type==='play';
+ if(type==='play'||type==='pause'){
+  player.wantsPlay=type==='play';
+  player.pauseUntil=type==='pause'?Date.now()+1000:0;
+ }
+ if(type==='pause'||type==='mute'){player.away=null;player.wakeCheck=null}
  if(type==='mute'||type==='unMute')player.userMuted=type==='mute';
  if(type==='play'){requestPlayback();if(recent[0]!==player.track.id)remember(player.track)}
  player.frame.contentWindow?.postMessage({'x-tiktok-player':true,type,value},'https://www.tiktok.com');
@@ -773,8 +824,9 @@ function showNativePlay(p){
 }
 function controlTik(play=!embedded.playing&&!embedded.resume){
  const p=embedded;
- p.resume=null;
+ p.resume=null;p.away=null;p.wakeCheck=null;p.fallback=null;
  if(!play){
+  checkpoint(true);
   tikCommand('pause');
   p.playing=false;p.status='';
   mediaState(false,p.position,p.duration);
@@ -809,11 +861,21 @@ function viewSwitch(){
 function modeChoice(){
  return `<div class="modeChoice"><strong>${icon('wave',19)} TikTok player</strong>${viewSwitch()}</div>`;
 }
+function togglePipHelp(){
+ if(!embedded)return;
+ const player=$('player'),show=!player.classList.contains('pipHelp');
+ if(show)switchDock('video',false);
+ player.classList.toggle('pipHelp',show);
+ player.querySelector('.pipSteps').hidden=!show;
+ player.querySelector('.dockActions [data-act=pipHelp]').setAttribute('aria-expanded',String(show));
+ if(show)enterPanel(player.querySelector('.pipSteps'),5);
+}
 function switchDock(view,persist=true){
  if(persist)storage.set('playerView',view);
  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
  if(!embedded)return;
  const player=$('player'),sound=view==='audio';
+ if(sound&&player.classList.contains('pipHelp'))togglePipHelp();
  const changed=player.classList.contains('soundOnly')!==sound;
  player.classList.toggle('soundOnly',sound);
  document.body.classList.toggle('compactTik',sound);
@@ -860,10 +922,19 @@ function tikEvent(m){
  }else if(m.type==='onMute')p.muted=!!m.value;
  else if(m.type==='onVolumeChange')p.silent=m.value===0;
  else if(m.type==='onPlayerError'){
+  p.away=null;p.wakeCheck=null;
   if(p.resume&&m.value?.errorCode===3002)return showNativePlay(p);
+  if(p.fallback&&document.hidden&&!p.started&&p.wantsPlay&&!interrupted()){
+   const file=get(p.fallback);
+   if(file?.blob)return start(file,queue());
+  }
   p.resume=null;p.wantsPlay=false;p.playing=false;p.status=m.value?.errorCode===3002?'Tap Play':'Playback unavailable';
   if(m.value?.errorCode!==3002)toast('TikTok couldn’t play this post. You can attach your own audio in track options.');
  }else if(m.type==='onStateChange'){
+  if(m.value===1&&document.hidden&&!p.wantsPlay&&p.pauseUntil>Date.now()){
+   // A previous play request can complete just after a lock-screen pause.
+   tikCommand('pause');p.pauseUntil=0;return;
+  }
   p.buffering=m.value===3;
   if(m.value===2&&p.resume)return; // A pause acknowledgement can arrive after Resume.
   p.playing=m.value===1;
@@ -871,24 +942,38 @@ function tikEvent(m){
   p.ended=m.value===0;
   p.status=m.value===3?'Loading…':'';
   if(m.value===1&&!p.wantsPlay){p.wantsPlay=true;remember(p.track)}
-  if(m.value===2)p.wantsPlay=false;
+  if(m.value===2){
+   checkpoint(true);
+   if(retryOnSwitch(p))p.status='Resuming…';
+   else {p.wantsPlay=false;p.away=null;p.wakeCheck=null}
+  }
   if(m.value===1){
    if(!p.started&&p.wantsPlay&&!p.userMuted)tikCommand('unMute');
    p.started=true;
   }
   if(m.value===0){
-   p.wantsPlay=false;p.meter=listenMeter(()=>recordListen(p.track));
+   p.away=null;p.wakeCheck=null;p.wantsPlay=false;p.resumeAt=0;
+   storage.set('resume','null');
+   p.meter=listenMeter(()=>recordListen(p.track));
    if(repeat){tikCommand('seekTo',0);tikCommand('play')}
-   else if(queue().length>1)return step(1);
+   else if(queue().length>1)return step(1,true);
   }
  }else if(m.type==='onCurrentTime'&&m.value){
   const pos=Number(m.value.currentTime),len=Number(m.value.duration);
-  if(!Number.isFinite(pos)||!Number.isFinite(len)||len<=0)return;
-  if(pos>p.position&&p.wantsPlay&&(!p.started||(p.resume&&++p.resume.advances>=2))){p.started=true;p.playing=true;p.status='';p.resume=null}
+  if(!Number.isFinite(pos)||!Number.isFinite(len)||len<=0||pos<0)return;
+  if(p.resumeAt&&p.wantsPlay&&(p.playing||pos>0)){
+   const at=p.resumeAt;p.resumeAt=0;
+   if(at<len-.25&&pos<at-.25){tikCommand('seekTo',at);return}
+  }
+  if(pos>p.position&&p.wantsPlay&&(!p.started||p.away?.tried||p.wakeCheck||(p.resume&&++p.resume.advances>=2))){
+   p.started=true;p.playing=true;p.status='';p.resume=null;p.wakeCheck=null;
+  }
   p.position=pos;p.duration=len;
   p.meter(pos,len,p.playing&&!p.muted&&!p.silent);
+  if(p.playing)checkpoint();
  }else return;
- tikControls();mediaState(p.playing,p.position,p.duration);
+ if(!document.hidden)tikControls();
+ mediaState(p.playing,p.position,p.duration);
 }
 function openSource(t,sequence,play=true,preview=null){
  const parsed=Library.parseLink(t.url);
@@ -901,14 +986,18 @@ function openSource(t,sequence,play=true,preview=null){
  }
  if(sequence)playingList=sequence.filter(canQueue).map(x=>x.id);
  else playingList=tracks.filter(canQueue).map(x=>x.id);
- stop();storage.set('resume','null');current=t.id;
+ const saved=!current&&!preview&&savedPost();
+ const resumeAt=saved?.id===t.id?saved.at:0;
+ stop();current=t.id;lastCheckpoint=0;
+ storage.set('lastQueue',JSON.stringify(playingList));
+ if(!resumeAt)storage.set('resume','null');
  if(play){requestPlayback();remember(t)}
  mediaInfo(t);
  const player=$('player');
  const src=new URL(parsed.embed);
  src.searchParams.set('autoplay',play?'1':'0');
- for(const key of ['music_info','description','closed_caption','fullscreen_button','force_muted'])src.searchParams.set(key,'0');
- for(const key of ['controls','play_button','volume_control','progress_bar'])src.searchParams.set(key,'1');
+ for(const key of ['music_info','description','closed_caption','force_muted'])src.searchParams.set(key,'0');
+ for(const key of ['controls','play_button','volume_control','progress_bar','fullscreen_button','native_context_menu'])src.searchParams.set(key,'1');
  player.classList.add('tikDock');
  document.body.classList.add('hasTikDock');
  player.innerHTML=`<button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options">
@@ -918,8 +1007,9 @@ function openSource(t,sequence,play=true,preview=null){
  <div class="soundPanel">
  <div class="transport">${ib('mute','Mute','speaker','',18)}${jumpButton(false)}${ib('play','Play','play','mainPlay',23)}${jumpButton(true)}${ib('queue','Play queue','queue','',18)}</div>
  ${timeline()}
- <button type="button" class="backgroundSetup" data-act="attachSound" ${idArg(t)}>${icon('wave',16)} Set up background playback ${icon('plus',14)}</button></div>
- <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('attachSound','Add offline audio','file','',20,idArg(t))}${ib('closeDock','Close player','close','',18)}</div>`;
+ <button type="button" class="pipHint" data-act="pipHelp">${icon('pip',17)} Picture in Picture help</button></div>
+ <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('pipHelp','Picture in Picture help','pip','pipToggle',20,'aria-expanded="false"')}${ib('closeDock','Close player','close','endDock',18)}</div>
+ <div class="pipSteps" role="status" hidden><span>Play the video in fullscreen. If you see Picture in Picture, tap it. On iPhone, swipe the floating video to the side to just listen.</span>${btn('pipHelp','Got it','','textbtn')}</div>`;
  const mount=player.querySelector('.tikMount');
  let reused=false;
  if(preview?.isConnected&&typeof mount.moveBefore==='function'){
@@ -927,7 +1017,7 @@ function openSource(t,sequence,play=true,preview=null){
  }
  if(!reused)mount.innerHTML=postFrame({embed:src.href});
  const frame=mount.querySelector('iframe');
- const p=embedded={frame,track:t,meter:listenMeter(()=>recordListen(t)),position:0,duration:0,playing:false,wantsPlay:play,status:'Loading…'};
+ const p=embedded={frame,track:t,resumeAt,meter:listenMeter(()=>recordListen(t)),position:0,duration:0,playing:false,wantsPlay:play,status:'Loading…'};
  switchDock(storage.get('playerView','video')==='audio'?'audio':'video');
  if(reused&&play){
   tikCommand('unMute');tikCommand('play');
@@ -1179,6 +1269,16 @@ function timeline(){
 function renderPlayer(){
   if(embedded)return tikControls();
   restoreTrack();
+  const saved=!current&&savedPost();
+  if(saved){
+    const t=get(saved.id);
+    // Don't load a third-party player or autoplay on a fresh page visit.
+    $('player').innerHTML=`<div class="now"><button class="openTrack" data-act="resumePost">
+     ${trackCover(t)}<span class="title"><strong>${html(t.name)}</strong><small>Resume at ${time(saved.at)}</small></span></button></div>
+     <div class="console">${ib('resumePost','Resume TikTok','play','mainPlay',23)}</div>
+     ${ib('closeDock','Dismiss saved position','close','dismissResume',18)}`;
+    return;
+  }
 
   const t=get(current);
   const changed=$('player').dataset.shown!==(current||'');
@@ -1236,10 +1336,31 @@ function queue(){
   return q.length?q:playable();
 }
 // Save a checkpoint only for media owned by this profile.
+function savedPost(){
+ const resume=storage.json('resume',null);
+ if(!resume?.post||!Number.isFinite(resume.at)||resume.at<=0)return null;
+ const t=get(resume.id);
+ return t&&!t.blob&&tikLink(t.url)?.id===resume.post?resume:null;
+}
+function resumePost(){
+ const saved=savedPost();
+ if(!saved||current)return;
+ const list=storage.json('lastQueue',[]);
+ const q=Array.isArray(list)&&list.includes(saved.id)?list.map(get).filter(canQueue):playable();
+ return start(get(saved.id),q);
+}
 let lastCheckpoint=0;
 function checkpoint(force=false){
- if(!unlockKey||!current||embedded||!objectUrl||!audio.readyState)return;
+ if(!unlockKey||!current)return;
  if(!force&&Date.now()-lastCheckpoint<2000)return;
+ if(embedded){
+  const p=embedded;
+  if(p.ended||p.resumeAt||!p.position||!p.duration||p.position>=p.duration)return;
+  lastCheckpoint=Date.now();
+  storage.set('resume',JSON.stringify({id:current,post:tikLink(p.track.url)?.id,at:p.position}));
+  return;
+ }
+ if(!objectUrl||!audio.readyState)return;
  lastCheckpoint=Date.now();
  storage.set('resume',JSON.stringify(audio.ended?null:{id:current,at:audio.currentTime}));
 }
@@ -1273,8 +1394,9 @@ audio.addEventListener('playing',()=>{
 });
 window.addEventListener('pagehide',()=>checkpoint(true));
 document.addEventListener('visibilitychange',()=>{
- if(!current||embedded)return;
+ if(!current)return;
  checkpoint(true);
+ if(embedded)return tikVisibility(embedded);
  if(!audio.paused){
   requestPlayback();
   mediaState(true,audio.currentTime,audio.duration);
@@ -1283,7 +1405,7 @@ document.addEventListener('visibilitychange',()=>{
 function stop(){
   if(embedded){
     embedded=null;document.body.classList.remove('hasTikDock','compactTik');
-    $('player').replaceChildren();$('player').classList.remove('tikDock','soundOnly');
+    $('player').replaceChildren();$('player').classList.remove('tikDock','soundOnly','pipHelp');
   }
   localMeter=null;
   audio.pause();audio.removeAttribute('src');audio.load();
@@ -1300,6 +1422,7 @@ async function start(t,sequence,at=0){
 
   if(current!==t.id){
     if(embedded)stop();
+    storage.set('resume','null');
     loadTrack(t,at);
     if(at>0){
       const src=audio.src;
@@ -1315,17 +1438,23 @@ async function start(t,sequence,at=0){
   renderPlayer();
   document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
 }
-function step(n){
-  // A hidden tab cannot reliably start a new video embed.
-  const backgroundAudio=document.hidden&&!embedded;
-  const q=backgroundAudio?queue().filter(t=>t.blob):queue();
-  if(backgroundAudio&&(!q.length||(q.length===1&&q[0].id===current)))return;
+function step(n,automatic=false){
+  // Keep the user's order, including TikTok imports after a saved file.
+  const q=queue();
   if(!q.length)return tracks.length?queueDialog():importDialog('audioImport');
   const i=q.findIndex(t=>t.id===current);
   const delta=shuffle&&q.length>1?1+Math.floor(Math.random()*(q.length-1)):n;
   const j=i<0?(n>0?0:q.length-1):(i+delta+q.length)%q.length;
-  if(q[j].id===current){if(embedded)stop();else audio.currentTime=0}
-  return start(q[j]);
+  if(q[j].id===current){if(embedded){tikCommand('seekTo',0);return controlTik(true)}else audio.currentTime=0}
+  if(automatic&&document.hidden&&!q[j].blob){
+    // Try the requested import first. If the provider rejects this automatic
+    // start, continue to the next saved track without starting a retry loop.
+    const file=q.slice(j+1).concat(q.slice(0,j)).find(t=>t.blob&&t.id!==current);
+    openSource(q[j],q);
+    if(embedded?.track.id===q[j].id)embedded.fallback=file?.id;
+    return;
+  }
+  return start(q[j],q);
 }
 async function handle(b){
   const {act,id}=b.dataset,t=get(id);
@@ -1446,13 +1575,23 @@ async function handle(b){
       if(modal.open)modal.close();if(t.id===current&&!audio.paused)return audio.pause();
       return start(t,q);
     }
-    case 'playAll':{const q=members(group).filter(t=>t.blob);return start(q[0],q)}
+    case 'playAll':{
+      const q=members(group).filter(canQueue);
+      if(q.length&&q[0].id===current){
+        playingList=q.map(t=>t.id);storage.set('lastQueue',JSON.stringify(playingList));
+        if(embedded)return controlTik(true);
+      }
+      return start(q[0],q);
+    }
+    case 'pipHelp':return togglePipHelp();
+    case 'resumePost':return resumePost();
     case 'setView':return switchDock(b.dataset.view);
     case 'jumpAhead':return jumpSeconds(30);
     case 'jumpBack':return jumpSeconds(-30);
     case 'closeDock':storage.set('resume','null');stop();render();return;
     case 'play':if(embedded)return controlTik();
       if(!audio.paused)return audio.pause();if(current)return start(get(current));
+      if(savedPost())return resumePost();
       if(!tracks.length)return importDialog('audioImport');
       return start(playable()[0]||tracks[0]);
     case 'next':case 'prev':return step(act==='next'?1:-1);
@@ -1487,7 +1626,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('keydown',e=>{
   if(!unlockKey||modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea,button:focus-visible'))return;
   if(e.key==='/'){e.preventDefault();navigate('search')}
-  if(e.key===' '){e.preventDefault();if(embedded)controlTik();else document.querySelector('[data-act=play]')?.click()}
+  if(e.key===' '){e.preventDefault();if(embedded)controlTik();else document.querySelector('#player [data-act=play],#player [data-act=resumePost]')?.click()}
 });
 audio.loop=repeat;
 audio.ontimeupdate=audio.ondurationchange=updateProgress;
@@ -1500,10 +1639,10 @@ audio.onplay=audio.onpause=()=>{
     enterPanel(el.firstElementChild,3);
   });
 };
-audio.onended=()=>{if(!embedded&&queue().length>1)step(1)};
+audio.onended=()=>{if(!embedded&&queue().length>1)return step(1,true)};
 if('mediaSession' in navigator){
   for(const [key,fn] of Object.entries({
-   play:()=>embedded?controlTik(true):current&&start(get(current)),
+   play:()=>embedded?controlTik(true):current?start(get(current)):resumePost(),
    pause:()=>embedded?controlTik(false):audio.pause(),
    previoustrack:()=>step(-1),nexttrack:()=>step(1),
    seekto:e=>seekPlayer(e.seekTime),

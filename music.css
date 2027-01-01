@@ -372,7 +372,6 @@ dialog{background:linear-gradient(#1b2029,#11151b);border-radius:24px}
  .chips:not(.tabs){overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;margin-inline:calc(-1 * var(--pad));padding:4px var(--pad)}
  .chips:not(.tabs) .chip{flex:none}
  .tikDock .openTrack img{display:none}
- .dockActions [data-act=attachSound]{display:none}
  dialog{max-height:88dvh}
 }
 @media(max-width:570px){
@@ -399,7 +398,7 @@ dialog{background:linear-gradient(#1b2029,#11151b);border-radius:24px}
 @media(max-width:380px){.modeChoice strong svg{display:none}.soundPanel .transport{gap:4px}}
 @media(min-width:380px) and (max-width:850px){
  #player.tikDock{grid-template-columns:minmax(0,1fr) auto 72px}
- .dockActions [data-act=attachSound]{display:inline-flex}
+ #player:not(.soundOnly) .dockActions .pipToggle{display:inline-flex}
 }
 
 /* Motion follows the device preference. */
@@ -429,13 +428,26 @@ dialog{background:linear-gradient(#1b2029,#11151b);border-radius:24px}
  @keyframes revealCover{from{opacity:.68;transform:translateX(-4px)}to{opacity:1;transform:none}}
 }
 
-.backgroundSetup{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 12px;border-radius:20px;background:#a2c6e511;color:#c1d9ee;font-size:12px;font-weight:600}
-.backgroundSetup:hover,.backgroundSetup:focus-visible{background:#a2c6e525}
+.pipHint{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 12px;border-radius:20px;background:#a2c6e511;color:#c1d9ee;font-size:12px;font-weight:600}
+.pipHint:hover,.pipHint:focus-visible{background:#a2c6e525}
 body.compactTik{--dock:148px}
 #player.soundOnly{height:148px}
-.soundOnly .dockActions [data-act=attachSound]{display:none}
-@media(max-width:850px){
+.soundOnly@media(max-width:850px){
  body.compactTik{--dock:calc(252px + var(--foot))}
  #player.soundOnly{height:174px;grid-template-rows:44px 114px;grid-template-columns:minmax(0,1fr) auto 34px}
- .backgroundSetup{min-height:36px}
+ .pipHint{min-height:36px}
+}
+
+.dismissResume{justify-self:end}
+.pipToggle[aria-expanded=true]{background:#a2c6e51c;color:var(--pale)}
+.pipSteps:not([hidden]){display:flex;align-items:center;justify-content:center;gap:12px;grid-column:1/-1;grid-row:3;font-size:.81rem;line-height:1.45;color:#d0deeb;padding:6px 12px;border-radius:12px;background:#a2c6e511}
+.pipSteps span{max-width:66ch}
+.pipSteps button{flex:none;padding-inline:8px;min-height:40px}
+#player.pipHelp{height:auto;max-height:90vh;overflow:auto;grid-template-rows:1fr 1fr auto}
+body:has(#player.pipHelp){--dock:260px}
+@media(max-width:850px){
+ #player.pipHelp{grid-template-rows:44px minmax(138px,28vh) auto;max-height:calc(95vh - 71px - var(--foot))}
+ #player.pipHelp .tikMount,#player.pipHelp iframe{height:100%}
+ .pipSteps:not([hidden]){font-size:.77rem;gap:5px;padding:8px 10px}
+ body:has(#player.pipHelp){--dock:calc(260px + 28vh + var(--foot))}
 }
