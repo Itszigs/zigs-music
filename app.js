@@ -95,7 +95,7 @@ function initLibrary(space){
   scope=space?'zigs.'+space+'.':'';
   lists=storage.json('zigs.playlists');recent=storage.json('zigs.recent');
   ready=startDB();
-  ready.then(()=>{if(unlockKey&&!modal.open&&currentView!=='search'){if(currentView==='home')loadChart();render()}});
+  ready.then(()=>{if(unlockKey&&!modal.open&&currentView!=='search'){restoreTrack();if(currentView==='home')loadChart();render()}});
 }
 async function change(items,remove){
   await ready;
@@ -151,7 +151,7 @@ function render(){
   navigation();
   const home=currentView==='home',search=currentView==='search';
   const title=home?'Home':search?'Search':'Your Library';
-  $('head').innerHTML=`<h1>${title}</h1>
+  $('head').innerHTML=`<h1>${home?`<span class="mobileBrand">${brand} Zigs Music</span><span class="desktopTitle">Home</span>`:title}</h1>
    ${home?`<button class="find" data-act="search">${icon('search',19)}Search your library<kbd>/</kbd></button>`:''}
    ${currentView==='library'?btn('import','Import','plus','primary','id="import"'):''}
    ${ib('appearance','Appearance','stars','cosmic')}
@@ -257,15 +257,18 @@ function homePage(){
   const top=sharedTop;
   const history=members('history').slice(0,5);
   $('page').innerHTML=`<section class="banner" aria-label="Personal TikTok chart">
-    <div class="eyebrow">${icon('chart',18)} Your chart · All time</div>
+    <div class="eyebrow">${icon('chart',18)} Your chart</div>
     <h2>TikTok Top 10</h2>
-    <p>${chartError?'Chart unavailable. Reopen Home to retry.':top.length?'Your most played TikTok imports in this browser.':'Listen to a TikTok import in Zigs to start your chart.'}</p>
-    <div class="line">${top.length?btn('tiktok','All TikTok imports','library','primary'):btn('library','Open library','library','primary')}${ib('info','How the chart works','info','help',22)}</div>
+    <p>${chartError?'Chart unavailable. Reopen Home to retry.':top.length?'Your most played imports of all time.':'Play your first import to start your chart.'}</p>
+    <div class="line">${top.length?btn('tiktok','All TikTok imports','library','primary'):btn('tikImport','Import TikTok','plus','primary')}${ib('info','How the chart works','info','help',22)}</div>
     </section>
     ${modeChoice()}
     ${top.length?`<section class="ranking">${chartRows(top)}</section>`:''}
     <section class="section"><div class="spread"><h2>Quick access</h2>${btn('library','View library','','textbtn')}</div>
-    <div class="grid">${groups.map(([id,label,glyph,pic])=>`<button class="tile" data-act="${id}"><span class="tilepic">${cover(pic)}</span><strong>${html(label)}</strong></button>`).join('')}</div></section>
+    <div class="grid shortcuts">${groups.map(([id,label,glyph,pic])=>{
+     const n=id==='playlists'?lists.length:members(id).length;
+     return `<button class="tile" data-act="${id}"><span class="tilepic">${cover(pic)}</span><span class="badge">${icon(glyph,18)}</span><strong>${html(label)}</strong><small>${n} ${id==='playlists'?'playlist':'track'}${n===1?'':'s'}</small></button>`;
+    }).join('')}</div></section>
     ${history.length?`<section class="section"><div class="spread"><h2>Recently played</h2>${btn('history','View all','','textbtn')}</div>${rows(history)}</section>`:''}`;
 }
 function searchPage(){
@@ -636,6 +639,7 @@ function libraryAfterImport(items,key,message){
 async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
+  if(key==='sendCode'||key==='verifyCode')return emailSubmit(form,id==='link');
   if(key==='tikImport')return previewTik(form);
   if(key==='confirmTik'||key==='offlineTik')return saveTik(form,key==='offlineTik');
   if(key==='connectPost'){
@@ -725,7 +729,7 @@ function pickSongs(){
 }
 function attachSound(t){
   show('Add sound',`<form><strong>${html(t.name)}</strong>
-   ${para('Choose your own audio or video to play this sound in Zigs. Your file stays in this browser.')}
+   ${para('For background playback, attach your own audio or video. Zigs saves it in this browser and uses it instead of the TikTok player.')}
    <label class="field">Audio or video<input type="file" id="attachment" accept="${fileTypes}" required></label>
    ${directField()}${submit('Save and play')}</form>`,'attachSound',t.id);watchDirect();
 }
@@ -740,7 +744,7 @@ function mediaState(playing,position,duration){
  }catch{}
 }
 function requestPlayback(){
- try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+ try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch{}
 }
 function tikCommand(type,value){
  const player=embedded;
@@ -793,7 +797,7 @@ function viewSwitch(){
  return `<div class="views" role="group" aria-label="TikTok playback">${option('video','Video','screen')}${option('audio','Audio','wave')}</div>`;
 }
 function modeChoice(){
- return `<div class="modeChoice"><strong>TikTok player</strong>${viewSwitch()}</div>`;
+ return `<div class="modeChoice"><strong>${icon('wave',19)} TikTok player</strong>${viewSwitch()}</div>`;
 }
 function switchDock(view,persist=true){
  if(persist)storage.set('playerView',view);
@@ -885,7 +889,7 @@ function openSource(t,sequence,play=true,preview=null){
  }
  if(sequence)playingList=sequence.filter(canQueue).map(x=>x.id);
  else playingList=tracks.filter(canQueue).map(x=>x.id);
- stop();current=t.id;
+ stop();storage.set('resume','null');current=t.id;
  if(play){requestPlayback();remember(t)}
  mediaInfo(t);
  const player=$('player');
@@ -896,7 +900,7 @@ function openSource(t,sequence,play=true,preview=null){
  player.classList.add('tikDock');
  document.body.classList.add('hasTikDock');
  player.innerHTML=`<button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options">
- <span class="title"><strong></strong><small></small></span></button>
+ ${trackCover(t)}<span class="title"><strong></strong><small></small></span></button>
  ${viewSwitch()}
  <div class="tikMount"></div>
  <div class="soundPanel">
@@ -982,6 +986,14 @@ if(!/^[0-5]$/.test(avatar))avatar='';
 function avatarContent(value,name){
   return value!==''?cover(value):name?html(Array.from(name)[0].toUpperCase()):icon('user',30);
 }
+function sleeve(index){
+ const i=Number(index)||0;
+ return `<div class="sleeveScene" aria-hidden="true" style="--art:url('${artwork(i)}')">
+  <div class="recordSet"><div class="disc"></div><div class="jacket">${cover(i)}</div></div>
+  <div class="sleeveLabel"><span>0${i+1} / 06</span><strong>${avatarNames[i]}</strong>
+  <svg width="106" height="32" viewBox="0 0 106 32" stroke="currentColor" stroke-linecap="round" stroke-width="2">${[3,7,5,11,8,2,6,9,13,9,4,7,3,6,12,15,7,10,5,2,8,11,4,6,3,5,2].map((h,x)=>`<path d="M${1+x*4} ${16-h}v${2*h}"/>`).join('')}</svg></div>
+ </div>`;
+}
 function profileFields(selected){
   return `<fieldset class="portraits"><legend>Choose an avatar</legend><div>${avatarNames.map((name,i)=>`<label><input type="radio" name="portrait" value="${i}" aria-label="${name}" ${String(i)===selected?'checked':''}>${cover(i)}<span>${icon('check',13)}</span></label>`).join('')}</div></fieldset>
   ${field('Display name','name',profile,'What should we call you?','maxlength="42" autocomplete="nickname" required')}
@@ -1042,7 +1054,7 @@ async function saveProfile(form,creating=false){
 }
 async function firstRun(){
   document.body.classList.add('setup');
-  $('page').innerHTML=`<section class="welcome"><div class="wordmark">${brand} Zigs Music</div><div id="signup"><p role="status">Loading your profile…</p></div></section>`;
+  $('page').innerHTML=`<section class="welcome"><div class="showcase"><div class="wordmark">${brand} Zigs Music</div><div id="previewArt">${sleeve(0)}</div></div><div id="signup"><p role="status">Loading your profile…</p></div></section>`;
   if(!self.crypto?.subtle){guest();warn('Local profile locks need HTTPS. Guest playback is available.');return}
   try{snapshot=await localProfile()}
   catch{guest();warn('Browser storage is unavailable. Changes may not be saved.');return}
@@ -1057,18 +1069,20 @@ async function firstRun(){
     }
   }
   const prev=avatar||'0';
+  $('previewArt').innerHTML=sleeve(prev);
   $('signup').innerHTML=`<form>
-    <div class="portrait">${login?icon('user',48):cover(prev)}</div>
+    ${login?`<div class="portrait">${icon('user',48)}</div>`:''}
     <h1>${login?'Welcome back':profile?'Secure your profile':'Create your profile'}</h1>
     ${login?'<p class="privacy">Enter your Zigs password to unlock your profile.</p>':profileFields(prev)}
     ${secretFields(login)}
     <label class="trust"><input type="checkbox" id="trustDevice" checked><span>Remember this device for 30 days<small>Turn this off on a shared device.</small></span></label>
     <p role="alert" id="problem"></p>
     ${submit(login?'Unlock profile':profile?'Save profile':'Create profile')}
+    ${!login&&EmailProfile.enabled?btn('emailLogin','Sign in with email','user','secondary wide'):''}
     ${btn('guest','Continue as guest','','textbtn wide')}
   </form>`;
   const form=$('signup').querySelector('form');
-  form.onchange=e=>{if(e.target.name==='portrait')document.querySelector('.portrait').innerHTML=cover(e.target.value)};
+  form.onchange=e=>{if(e.target.name==='portrait')$('previewArt').innerHTML=sleeve(e.target.value)};
   form.onsubmit=async e=>{
     e.preventDefault();
     const button=form.querySelector('button');if(button.disabled)return;
@@ -1092,9 +1106,35 @@ async function firstRun(){
 window.addEventListener('storage',e=>{
   if(e.key==='zigs.locked'&&unlockKey){stop();unlockKey=null;location.reload()}
 });
+function emailPrompt(link){
+ const body=link?'Back up your encrypted name and avatar. Music stays on this device. Repeat after changing your profile or password.':'Use the email you linked on your original device. Your music stays in its original browser.';
+ show(link?'Link email':'Sign in with email',para(body)+`<form>${field('Email','mailAddress','','you@example.com','type="email" autocomplete="email" required')}${submit('Send confirmation code')}</form>`,'sendCode',link?'link':'login');
+}
+async function emailSubmit(form,link){
+ const address=form.dataset.email||$('mailAddress').value.trim();
+ try{
+  if(formAction==='sendCode'){
+   await EmailProfile.send(address,link);
+   if(!form.isConnected||!modal.open)return;
+   show('Confirm your email',para('Enter the code sent to '+address)+`<form data-email="${html(address)}">
+    ${field('Confirmation code','mailCode','','','inputmode="numeric" pattern="[0-9]{6,10}" autocomplete="one-time-code" required')}
+    ${link?'':field('Zigs password','mailPassword','','','type="password" required autocomplete="current-password"')}
+    ${submit(link?'Confirm and link':'Confirm and sign in')}</form>`,'verifyCode',link?'link':'login');
+   return;
+  }
+  if(link&&(!unlockKey||unlockKey===true||!snapshot.record))return error('Unlock your profile first.');
+  const result=await EmailProfile.confirm(address,$('mailCode').value.trim(),link?snapshot.record:null,$('mailPassword')?.value);
+  if(!form.isConnected||!modal.open)return;
+  if(link){modal.close();toast('Profile linked to your verified email.');return}
+  if(snapshot.record)throw Error('Unlock your local profile on this device.');
+  const saved=await localProfile({record:result.record,version:null});
+  snapshot=saved;unlockKey=result.key;avatar=result.data.avatar;profile=result.data.name;
+  initLibrary(saved.space);modal.close();document.body.classList.remove('setup');navigate('home');
+ }catch(e){if(form.isConnected)error(e.message)}
+}
 function profileDialog(){
   if(unlockKey===true)return show('Guest mode',para('Guest music is saved separately in this browser.')+btn('retry','Return to profile setup','','primary wide'));
-  show('Your profile',`<form>${profileFields(avatar)}${submit('Save profile')}</form>${btn('password','Change password','','textbtn wide')}${btn('lock','Lock and forget this device','','secondary wide')}`,'profile');
+  show('Your profile',`<form>${profileFields(avatar)}${submit('Save profile')}</form>${EmailProfile.enabled?btn('emailLink','Link email or refresh backup','user','secondary wide'):''}${btn('password','Change password','','textbtn wide')}${btn('lock','Lock and forget this device','','secondary wide')}`,'profile');
 }
 const time=s=>Number.isFinite(s)?`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`:'0:00';
 const canQueue=t=>!!t&&(!!t.blob||t.source==='TikTok'&&!!tikLink(t.url)?.embed);
@@ -1117,11 +1157,12 @@ function timeline(){
 }
 function renderPlayer(){
   if(embedded)return tikControls();
+  restoreTrack();
 
   const t=get(current);
   $('player').innerHTML=`<div class="now"><button class="openTrack" data-act="${t?'expand':'library'}" aria-label="${t?'Now playing':'Choose from library'}">
     ${t?trackCover(t):`<span class="blankArt">${icon('wave',26)}</span>`}
-    <span class="title"><strong>${html(t?.name||'Nothing playing')}</strong><small>${html(t?.source|| (t?'Local file':'Choose from library'))}</small></span></button>
+    <span class="title"><strong>${html(t?.name||'Ready to play')}</strong><small>${html(t?.source|| (t?'Local file':'Choose from library'))}</small></span></button>
     ${t?ib('like',t.fav?'Unlike':'Like','heart',t.fav?'liked':'',18,idArg(t)):''}</div>
     <div class="console">${audio.muted||!audio.volume?ib('mute','Unmute audio','muted','mobileSound',18):''}${transport()}${timeline()}</div>
     <div class="tools">${ib('queue','Play queue','queue')}${ib('mute',audio.muted||!audio.volume?'Unmute':'Mute',audio.muted||!audio.volume?'muted':'speaker')}
@@ -1160,6 +1201,47 @@ function queue(){
   const q=playingList.map(get).filter(canQueue);
   return q.length?q:playable();
 }
+// Save a checkpoint only for media owned by this profile.
+let lastCheckpoint=0;
+function checkpoint(force=false){
+ if(!unlockKey||!current||embedded||!objectUrl||!audio.readyState)return;
+ if(!force&&Date.now()-lastCheckpoint<5000)return;
+ lastCheckpoint=Date.now();
+ storage.set('resume',JSON.stringify(audio.ended?null:{id:current,at:audio.currentTime}));
+}
+function restoreTrack(){
+ if(current||!unlockKey)return;
+ const resume=storage.json('resume',null),t=get(resume?.id);
+ if(!t?.blob||!Number.isFinite(resume.at)||resume.at<0)return;
+ loadTrack(t,resume.at);
+}
+function loadTrack(t,at=0){
+ const previous=objectUrl;
+ current=t.id;
+ localMeter=t.source==='TikTok'?listenMeter(()=>recordListen(t)):null;
+ objectUrl=URL.createObjectURL(t.blob);
+ audio.src=objectUrl;
+ if(previous)URL.revokeObjectURL(previous);
+ if(at>0)audio.currentTime=at;
+ mediaInfo(t);
+}
+audio.addEventListener('timeupdate',()=>checkpoint());
+audio.addEventListener('pause',()=>checkpoint(true));
+audio.addEventListener('ended',()=>checkpoint(true));
+audio.addEventListener('playing',()=>{
+ if(!current||embedded)return;
+ requestPlayback();mediaState(true,audio.currentTime,audio.duration);
+ checkpoint(true);
+});
+window.addEventListener('pagehide',()=>checkpoint(true));
+document.addEventListener('visibilitychange',()=>{
+ if(!current||embedded)return;
+ checkpoint(true);
+ if(!audio.paused){
+  requestPlayback();
+  mediaState(true,audio.currentTime,audio.duration);
+ }
+});
 function stop(){
   if(embedded){
     embedded=null;document.body.classList.remove('hasTikDock','compactTik');
@@ -1178,10 +1260,11 @@ async function start(t,sequence){
   if(sequence)playingList=sequence.filter(canQueue).map(t=>t.id);
 
   if(current!==t.id){
-    stop();current=t.id;if(t.source==='TikTok')localMeter=listenMeter(()=>recordListen(t));objectUrl=URL.createObjectURL(t.blob);audio.src=objectUrl;mediaInfo(t);
+    if(embedded)stop();
+    loadTrack(t);
   }
   try{
-    await audio.play();remember(t);
+    await audio.play();if(current!==t.id||embedded)return;remember(t);
     if(currentView==='home')homePage();
   }catch(e){if(e.name==='NotAllowedError')toast('Ready to play. Tap Play below.');else if(e.name!=='AbortError')error('This file couldn’t play. Try an MP3 or M4A supported by your browser.')}
   renderPlayer();
@@ -1193,7 +1276,7 @@ function step(n){
   const i=q.findIndex(t=>t.id===current);
   const delta=shuffle&&q.length>1?1+Math.floor(Math.random()*(q.length-1)):n;
   const j=i<0?(n>0?0:q.length-1):(i+delta+q.length)%q.length;
-  if(current&&!embedded)audio.currentTime=0;if(q[j].id===current)stop();return start(q[j]);
+  if(q[j].id===current){if(embedded)stop();else audio.currentTime=0}return start(q[j]);
 }
 async function handle(b){
   const {act,id}=b.dataset,t=get(id);
@@ -1215,6 +1298,8 @@ async function handle(b){
     case 'close':return modal.close();
     case 'appearance':return appearance();
     case 'profile':return profileDialog();
+    case 'emailLogin':return emailPrompt(false);
+    case 'emailLink':return emailPrompt(true);
     case 'retry':return location.reload();
     case 'guest':return guest();
     case 'lock':
@@ -1310,7 +1395,7 @@ async function handle(b){
     case 'setView':return switchDock(b.dataset.view);
     case 'jumpAhead':return jumpSeconds(30);
     case 'jumpBack':return jumpSeconds(-30);
-    case 'closeDock':stop();render();return;
+    case 'closeDock':storage.set('resume','null');stop();render();return;
     case 'play':if(embedded)return controlTik();
       if(!audio.paused)return audio.pause();if(current)return start(get(current));
       if(!tracks.length)return importDialog('audioImport');
@@ -1368,7 +1453,7 @@ if('mediaSession' in navigator){
    seekto:e=>seekPlayer(e.seekTime),
    seekbackward:e=>seekPlayer((embedded?.position??audio.currentTime)-(e.seekOffset||30)),
    seekforward:e=>seekPlayer((embedded?.position??audio.currentTime)+(e.seekOffset||30)),
-   stop:()=>{stop();render()}
+   stop:()=>{storage.set('resume','null');stop();render()}
   })){
     try{navigator.mediaSession.setActionHandler(key,e=>unlockKey&&fn(e))}catch{}
   }
