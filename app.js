@@ -1043,6 +1043,7 @@ async function saveProfile(form,creating=false){
   }
   const data={name:value,avatar:form.elements.portrait.value};
   const record=await Vault.seal(data,key,salt);
+  record.profileId=snapshot.record?.profileId||snapshot.record?.salt||salt;
   const result=await localProfile({record,version:snapshot.version||null});
   if(!creating&&snapshot.record.salt!==salt){
     await Vault.forget().catch(()=>{});
@@ -1078,7 +1079,7 @@ async function firstRun(){
     <label class="trust"><input type="checkbox" id="trustDevice" checked><span>Remember this device for 30 days<small>Turn this off on a shared device.</small></span></label>
     <p role="alert" id="problem"></p>
     ${submit(login?'Unlock profile':profile?'Save profile':'Create profile')}
-    ${!login&&EmailProfile.enabled?btn('emailLogin','Sign in with email','user','secondary wide'):''}
+    ${EmailProfile.enabled?btn('emailLogin','Sign in with email','user','secondary wide'):''}
     ${btn('guest','Continue as guest','','textbtn wide')}
   </form>`;
   const form=$('signup').querySelector('form');
@@ -1108,7 +1109,7 @@ window.addEventListener('storage',e=>{
 });
 function emailPrompt(link){
  const body=link?'Back up your encrypted name and avatar. Music stays on this device. Repeat after changing your profile or password.':'Use the email you linked on your original device. Your music stays in its original browser.';
- show(link?'Link email':'Sign in with email',para(body)+`<form>${field('Email','mailAddress','','you@example.com','type="email" autocomplete="email" required')}${submit('Send confirmation code')}</form>`,'sendCode',link?'link':'login');
+ show(link?'Link email':'Sign in with email',para(body)+para('Free preview · Only project team email addresses can receive codes.')+`<form>${field('Email','mailAddress','','you@example.com','type="email" autocomplete="email" required')}${submit('Send confirmation code')}</form>`,'sendCode',link?'link':'login');
 }
 async function emailSubmit(form,link){
  const address=form.dataset.email||$('mailAddress').value.trim();
@@ -1126,7 +1127,12 @@ async function emailSubmit(form,link){
   const result=await EmailProfile.confirm(address,$('mailCode').value.trim(),link?snapshot.record:null,$('mailPassword')?.value);
   if(!form.isConnected||!modal.open)return;
   if(link){modal.close();toast('Profile linked to your verified email.');return}
-  if(snapshot.record)throw Error('Unlock your local profile on this device.');
+  if(snapshot.record){
+   if(snapshot.record.salt!==result.record.salt)throw Error('This browser has a different profile or password. Unlock it locally or use a new browser.');
+   const local=await Vault.unlock(snapshot.record,$('mailPassword').value);
+   unlockKey=local.key;avatar=local.data.avatar;profile=local.data.name;
+   modal.close();document.body.classList.remove('setup');navigate('home');return;
+  }
   const saved=await localProfile({record:result.record,version:null});
   snapshot=saved;unlockKey=result.key;avatar=result.data.avatar;profile=result.data.name;
   initLibrary(saved.space);modal.close();document.body.classList.remove('setup');navigate('home');
