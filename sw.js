@@ -1,5 +1,5 @@
-const CACHE='zigs-pages-v13';
-const shell=['./','./test-tone.mp3','./index.html','./app.js?v=13','./vault.js','./strength.js','./library.js','./listens.js','./music.css?v=13','./icon.svg','./icon-192.png','./icon-512.png','./manifest.json','./fonts/Inter-400Regular.woff','./fonts/Inter-700Bold.woff','./art/fjord.webp',...Array.from({length:6},(_,i)=>'./art/cover-'+i+'.webp')];
+const CACHE='zigs-pages-v14';
+const shell=['./','./test-tone.mp3','./index.html','./app.js?v=14','./vault.js','./strength.js','./library.js','./listens.js','./music.css?v=14','./icon.svg','./icon-192.png','./icon-512.png','./manifest.json','./fonts/Inter-400Regular.woff','./fonts/Inter-700Bold.woff','./art/fjord.webp',...Array.from({length:6},(_,i)=>'./art/cover-'+i+'.webp')];
 const known=new Set(shell.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>/^zigs-pages-v[0-9]/.test(k)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

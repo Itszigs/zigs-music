@@ -186,3 +186,16 @@ iframe{display:block;border:none;margin:0 auto 15px;border-radius:12px;backgroun
 .tikPreview iframe.tt{height:min(45vh,420px);width:100%;margin:0}
 .tikCaption{font-size:.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:12px 0 6px}
 .tikHint{color:var(--muted);display:block;text-align:center;line-height:1.55;font-size:.82rem;margin:10px 0 2px}
+#player.tikDock{padding-right:60px}
+.tikDock .now{gap:12px}
+.tikDock .now .openTrack{justify-content:flex-start;overflow:hidden}
+.tikDock iframe.tt{width:72px;height:76px;margin:0;border-radius:9px;flex:none}
+.tikDock .endDock{position:absolute;right:10px;top:50%;transform:translateY(-50%)}
+@media(max-width:850px){
+ #player.tikDock{padding-right:35px}
+ .tikDock .now{gap:7px}
+ .tikDock iframe.tt{width:46px;height:50px;border-radius:7px}
+ .tikDock .endDock{right:1px;width:33px}
+ .tikDock .transport .ib:not(.mainPlay){width:34px}
+}
+@media(max-width:385px){.tikDock .transport [data-act=prev]{display:none}}
