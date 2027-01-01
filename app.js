@@ -549,7 +549,7 @@ async function previewTik(form){
   audio.pause();
   show('Is this it?',`<div class="tikPreview">${postFrame(post)}</div>
    <div class="tikCaption">${html(saved?.name||post.creator||'TikTok video')} · ${html(post.id.split(':').pop().slice(-6))}</div>
-   <form>${submit(saved?.blob?'Yes, play saved audio':'Yes, save to library')}
+   <form>${submit(saved?.blob?'Yes, play saved audio':'Yes, save and play')}
     ${btn('tikImport','No, try another link','','secondary wide')}
    </form>
    <small class="tikHint">${saved?.blob?'Audio is already on this device.':'Saves the post for online playback. To listen offline, add your own sound.'}</small>
@@ -569,12 +569,23 @@ async function saveTik(form,offline){
  if(old)item.id=old.id;
  if(short)item.shortUrl=short.url;
  if(current===item.id&&file)stop();
- await change([item]);
+ // Ask the already-loaded preview to play during the confirmation gesture.
+ const preview=!item.blob&&modal.querySelector('.tikPreview iframe');
+ if(preview){
+  requestPlayback();
+  for(const type of ['unMute','play']){
+   preview.contentWindow?.postMessage({'x-tiktok-player':true,type},'https://www.tiktok.com');
+  }
+ }
+ try{await change([item])}catch(e){
+  if(preview)preview.contentWindow?.postMessage({'x-tiktok-player':true,type:'pause'},'https://www.tiktok.com');
+  throw e;
+ }
  if(!form.isConnected||draft!==pendingTik)return;
  pendingTik=null;
  libraryAfterImport([item],'tiktok',item.blob?'Sound saved on this device':'Post saved for online playback');
  if(item.blob)return start(item,tracks);
- return openSource(item,tracks,false);
+ return openSource(item,tracks,true,preview);
 }
 function tikOffline(){
  if(!pendingTik)return;
@@ -773,17 +784,18 @@ function tikEvent(m){
  }else if(m.type==='onCurrentTime'&&m.value){
   const pos=Number(m.value.currentTime),len=Number(m.value.duration);
   if(!Number.isFinite(pos)||!Number.isFinite(len)||len<=0)return;
+  if(pos>p.position){p.started=true;p.status=''}
   p.position=pos;p.duration=len;
   p.meter(pos,len,p.playing&&!p.muted&&!p.silent);
  }else return;
  tikControls();mediaState(p.playing,p.position,p.duration);
 }
-function openSource(t,sequence,play=true){
+function openSource(t,sequence,play=true,preview=null){
  const parsed=Library.parseLink(t.url);
  if(parsed?.id.startsWith('tt:s:'))return showShort(t);
  if(!parsed?.embed||parsed.source!=='TikTok')return attachSound(t);
  if(modal.open)modal.close();
- if(embedded?.track.id===t.id){
+ if(!preview&&embedded?.track.id===t.id){
   if(play){if(!embedded.playing)tikCommand('unMute');tikCommand(embedded.playing?'pause':'play')}
   return;
  }
@@ -801,17 +813,31 @@ function openSource(t,sequence,play=true){
  document.body.classList.add('hasTikDock');
  player.innerHTML=`<button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options">
  <span class="title"><strong></strong><small></small></span></button>
- ${postFrame({embed:src.href})}
+ <div class="tikMount"></div>
  <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('attachSound','Add offline audio','file','',20,idArg(t))}${ib('closeDock','Close player','close','',18)}</div>`;
- const frame=player.querySelector('iframe');
+ const mount=player.querySelector('.tikMount');
+ let reused=false;
+ if(preview?.isConnected&&typeof mount.moveBefore==='function'){
+  try{mount.moveBefore(preview,null);reused=true}catch{}
+ }
+ if(!reused)mount.innerHTML=postFrame({embed:src.href});
+ const frame=mount.querySelector('iframe');
  const p=embedded={frame,track:t,meter:listenMeter(()=>recordListen(t)),position:0,duration:0,playing:false,wantsPlay:play,status:'Loading…'};
+ if(reused&&play){
+  tikCommand('unMute');tikCommand('play');
+  p.status='Starting…';
+ }
  frame.addEventListener('load',()=>{
   if(embedded!==p||p.ready||p.playing)return;
   p.status='';tikControls();
   if(p.wantsPlay){tikCommand('unMute');tikCommand('play')}
  },{once:true});
  tikControls();
- setTimeout(()=>{if(embedded===p&&!p.ready&&!p.playing){p.status='Tap Play in the player';tikControls()}},9000);
+ setTimeout(()=>{
+  if(embedded===p&&!p.playing&&!p.started&&!p.position&&p.status!=='Playback unavailable'){
+   p.status='Tap Play inside TikTok';tikControls();
+  }
+ },4500);
  document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
 }
 function seekPlayer(pos){

@@ -207,3 +207,5 @@ body.hasTikDock{--dock:166px}
  .console:has(.mobileSound){flex-direction:row;gap:0}
  .mobileSound{display:inline-flex;color:var(--pale);width:32px}
 }
+.tikMount{width:100%;min-width:0}
+@media(max-width:850px){.tikMount{grid-row:2;grid-column:1/-1}}
