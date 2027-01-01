@@ -1,6 +1,6 @@
 'use strict';
-// Local operations. The only network requests are public TikTok redirects
-// and TikTok's own oEmbed metadata. Files never leave the browser.
+// The app sends only a canonical public short link for redirect lookup.
+// Local audio and video processing never sends file contents.
 const Device=(()=>{
  const pending=new Map();
  function fromShare(text){
@@ -50,6 +50,14 @@ const Device=(()=>{
   const key=scope+'|'+short.url;
   if(!pending.has(key)){
    const run=async()=>{
+    if(typeof Accounts!=='undefined'&&Accounts.lookup){
+     try{
+      const answer=await Accounts.lookup(short.url);
+      if(answer.limited)return null;
+      const post=postOnly(answer.post);
+      if(post)return post;
+     }catch{}
+    }
     for(const head of [true,false]){
      const result=await request(short.url,head,metadata);
      if(result.stop)break;

@@ -1,0 +1,6 @@
+# Both endpoints validate the project's public client key inside their handlers.
+[functions.zigs-link]
+verify_jwt = false
+
+[functions.zigs-join]
+verify_jwt = false
