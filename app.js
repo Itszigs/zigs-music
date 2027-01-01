@@ -221,7 +221,7 @@ document.addEventListener('error',e=>{
 },true);
 function spotifyShelf(){
  return `<section class="section"><div class="spread"><h2>Spotify picks</h2>${btn('savePicks',picks.every(p=>get(p.id))?'View saved':'Save all','','textbtn')}</div>
- <div class="grid">${picks.map((t,i)=>`<div class="tile pickCard tone${i}"><button class="pickOpen" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify"><span class="tilepic">${trackCover(t)}</span><strong>${html(t.name)}</strong><small>${html(t.creator)}</small></button>
+ <div class="grid">${picks.map((t,i)=>`<div class="tile pickCard tone${i}"><button class="pickOpen" data-act="pick" ${idArg(t)} aria-label="Play ${html(t.name)} in Zigs"><span class="tilepic">${trackCover(t)}</span><strong>${html(t.name)}</strong><small>${html(t.creator)}</small></button>
  ${get(t.id)?ib('more','Options for '+t.name,'more','pickSave',18,idArg(t)):ib('savePick','Save '+t.name,'plus','pickSave',18,idArg(t))}</div>`).join('')}</div></section>`;
 }
 async function savePicks(id){
@@ -337,7 +337,7 @@ async function loadDirectory(){
  if(unlockKey&&currentView==='search'&&$('results'))resultPage();
 }
 function musicMatches(q){
- const key=fold(q),terms=key.split(' '),found=[],seen=new Set();
+ const key=fold(q),terms=key.split(' '),found=[],seen=new Set(tracks.filter(t=>t.source==='Spotify').map(t=>fold(t.name+' '+t.creator)));
  const add=t=>{
   const k=fold(t.name+' '+t.creator);
   if(seen.has(k)||get(t.id)||found.some(x=>x.id===t.id))return;
@@ -371,12 +371,12 @@ function resultPage(){
  const lookup=fold(q).length>=2&&!Library.parseLink(q);
  if(lookup&&!directory&&!directoryError)loadDirectory();
  const hits=musicMatches(q);
- const more=lookup?`<a class="fullCatalog" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/search/${encodeURIComponent(q)}">${icon('search',17)}Search all of Spotify</a>`:'';
+ const more=lookup&&!hits.length&&!items.length?`<a class="fullCatalog" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/search/${encodeURIComponent(q)}">${icon('search',17)}Search on Spotify (external)</a>`:'';
  const status=lookup&&pending?'Searching Spotify listings…':lookup&&directoryError?'Listings unavailable. Try the full Spotify search.':lookup&&!hits.length?'No more matches in the index. Try the full Spotify search.':'';
  $('results').innerHTML=`${matches.length?playlistGrid(matches):''}
  ${items.length?`<section class="section"><h2>Your library</h2>${rows(items)}</section>`:''}
  <section class="section"><div class="spread"><h2>${q?'Spotify':'Spotify picks'}</h2>${more}</div>
- <div class="rows">${hits.map(t=>`<article class="track"><button class="openTrack" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify">
+ <div class="rows">${hits.map(t=>`<article class="track"><button class="openTrack" data-act="pick" ${idArg(t)} aria-label="Play ${html(t.name)} in Zigs">
  ${picks.some(p=>p.id===t.id)?`<span class="thumb">${trackCover(t)}</span>`:`<span class="musicNote">${icon('note',21)}</span>`}
  <span class="title"><strong>${html(t.name)}</strong><small>${html(t.creator||'Spotify')}</small></span></button>
  ${ib('savePick','Save '+t.name,'plus','',20,idArg(t))}</article>`).join('')}</div>
@@ -414,7 +414,7 @@ function rows(items){
     const src=t.source||t.ext?.toUpperCase()||'Audio';
     const extra=t.creator?' · '+t.creator:t.source&&t.blob?' · Audio attached':t.url?' · '+t.url.replace(/^https:\/\/(www\.)?/,''):' · Local file';
     return `<article class="track ${t.id===current?'current':''}" data-track="${html(t.id)}">
-      <button class="openTrack" data-act="open" ${idArg(t)} aria-label="${t.blob?'Play':'Open'} ${html(t.name)}">
+      <button class="openTrack" data-act="open" ${idArg(t)} aria-label="${t.blob||t.source==='Spotify'?'Play':'Open'} ${html(t.name)}">
       <span class="thumb">${trackCover(t)}<span>${icon(t.blob?'play':'link',18)}</span></span>
       <span class="title"><strong>${html(t.name)}</strong><small>${html(src+extra)}</small></span></button>
       ${t.source==='TikTok'?`<span class="metric">${t.imports} ${t.imports===1?'import':'imports'}</span>`:''}
@@ -524,10 +524,36 @@ function pickSongs(){
   if(!tracks.length)return importDialog();
   show('Choose music',`<div class="choices">${tracks.map(t=>choice('toggleSong',l.ids.includes(t.id)?'check':'plus',t.name,t.source||'Local file',idArg(t)+` aria-pressed="${l.ids.includes(t.id)}"`)).join('')}</div>${btn('close','Done','','primary wide')}`);
 }
+let inApp=null;
+function refreshDock(){
+ const t=inApp, saved=get(t.id);
+ $('dockActions').innerHTML=(saved?ib('lyrics','Lyrics','note','',18,idArg(saved)):btn('savePick','Save','plus','textbtn',idArg(t)))+ib('dismissMusic','Close Spotify player','close','',19);
+}
+function closeMusic(){
+ if(!inApp)return;
+ inApp=null;
+ document.body.classList.remove('spotifyMode');
+ $('player').replaceChildren();
+ renderPlayer();
+}
+function playInside(t,parsed){
+ if(modal.open)modal.close();
+ if(inApp?.id===t.id){$('player').querySelector('iframe').focus();return}
+ stop();
+ inApp=t;
+ if(get(t.id))remember(t);
+ document.body.classList.add('spotifyMode');
+ document.querySelectorAll('.track.current').forEach(el=>el.classList.remove('current'));
+ $('player').innerHTML=`<div class="dockLabel">${icon('wave',18)}<span>Spotify</span></div>
+ <iframe title="Spotify player" src="${html(parsed.embed)}?theme=0" width="100%" height="80" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin"></iframe>
+ <div id="dockActions"></div>`;
+ refreshDock();
+}
 function openSource(t){
   const parsed=Library.parseLink(t.url);
   if(!parsed)return error('This link is unavailable.');
-  audio.pause();if(get(t.id))remember(t);
+  if(parsed.source==='Spotify')return playInside(t,parsed);
+  closeMusic();audio.pause();if(get(t.id))remember(t);
   const external=`<a class="primary wide" href="${html(parsed.url)}" target="_blank" rel="noopener noreferrer">Open in ${parsed.source}</a>`;
   const frame=parsed.embed?`<iframe title="${html(parsed.source)} player" class="${parsed.source==='TikTok'?'tt':'service'}" src="${html(parsed.embed)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin"></iframe>`:para('Use the original link to open this post or sound on TikTok.');
   show(t.name,`${frame}${external}${lyricSearch(t)}${get(t.id)?btn('lyrics',t.lyrics?'Saved lyrics':'Import lyrics','note','secondary wide',idArg(t)):btn('saveFromPlayer','Save to library','plus','secondary wide',idArg(t))}${get(t.id)?btn('copy','Copy link','link','textbtn wide',idArg(t)):''}`);
@@ -714,6 +740,7 @@ function timeline(){
   return `<div class="timeline"><span class="elapsed">${time(audio.currentTime)}</span><input type="range" class="seek" min="0" max="1000" value="0" aria-label="Seek" ${current?'':'disabled'}><span class="duration">${time(audio.duration)}</span></div>`;
 }
 function renderPlayer(){
+  if(inApp)return refreshDock();
   const t=get(current);
   $('player').innerHTML=`<div class="now"><button class="openTrack" data-act="${t?'expand':'library'}" aria-label="${t?'Now playing':'Choose from library'}">
     ${t?trackCover(t):`<span class="blankArt">${icon('wave',26)}</span>`}
@@ -763,6 +790,7 @@ function stop(){
 async function start(t,sequence){
   if(!t)return importDialog('audioImport');
   if(!t.blob)return openSource(t);
+  closeMusic();
   if(sequence)playingList=sequence.filter(t=>t.blob).map(t=>t.id);
   if(current!==t.id){
     stop();current=t.id;if(t.source==='TikTok')localMeter=listenMeter(()=>recordListen(t));objectUrl=URL.createObjectURL(t.blob);audio.src=objectUrl;mediaInfo(t);
@@ -786,6 +814,7 @@ async function handle(b){
   const {act,id}=b.dataset,t=get(id);
   switch(act){
     case 'retrySearch':directoryError=false;return resultPage();
+    case 'dismissMusic':return closeMusic();
     case 'pick':return openSource(t||candidates.get(id));
     case 'saveFromPlayer':await savePicks(id);return openSource(get(id));
     case 'savePick':return savePicks(id);
@@ -852,7 +881,7 @@ async function handle(b){
     case 'saveFile':return download(t.blob,t.name+'.'+t.ext);
     case 'delete':return show('Delete from library?',para('Remove “'+t.name+'” from this device and all your playlists?')+btn('confirmDelete','Delete','','danger wide',idArg(t))+btn('close','Cancel','','textbtn wide'));
     case 'confirmDelete':
-      await change([],id);loadChart();if(id===current)stop();
+      await change([],id);loadChart();if(id===current)stop();if(id===inApp?.id)closeMusic();
       lists.forEach(l=>l.ids=l.ids.filter(k=>k!==id));saveLists();
       playingList=playingList.filter(k=>k!==id);recent=recent.filter(k=>k!==id);storage.set('zigs.recent',JSON.stringify(recent));
       modal.close();render();return toast('Removed from library');
@@ -912,7 +941,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('keydown',e=>{
   if(!unlockKey||modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea,button:focus-visible'))return;
   if(e.key==='/'){e.preventDefault();navigate('search')}
-  if(e.key===' '){e.preventDefault();document.querySelector('[data-act=play]').click()}
+  if(e.key===' '&&!inApp){e.preventDefault();document.querySelector('[data-act=play]').click()}
 });
 audio.loop=repeat;
 audio.ontimeupdate=audio.ondurationchange=updateProgress;

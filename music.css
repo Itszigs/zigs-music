@@ -201,3 +201,15 @@ iframe.service[src*="spotify.com/embed/track"]{height:160px}
 .musicNote{display:grid;place-items:center;background:#1a2938;color:var(--pale);width:46px;height:46px;flex:none;border-radius:8px}
 #results .muted{font-size:.86rem}
 #results .spread{flex-wrap:wrap;gap:8px}
+.spotifyMode #player{grid-template-columns:1fr minmax(340px,760px) 1fr;gap:14px;padding-block:8px;background:#101318fa}
+.spotifyMode #player iframe{width:100%;height:80px;margin:0;min-width:0}
+.dockLabel,#dockActions{display:flex;align-items:center;gap:8px}
+.dockLabel{font-weight:700;font-size:.95rem;color:var(--pale)}
+#dockActions{justify-content:flex-end}
+@media(max-width:850px){
+ body.spotifyMode{--dock:calc(213px + var(--foot))}
+ .spotifyMode #player{height:134px;display:grid;grid-template-columns:1fr auto;grid-template-rows:36px 80px;gap:2px;padding:4px 7px 8px}
+ .spotifyMode #player iframe{grid-column:1/-1;grid-row:2}
+ .dockLabel{padding-left:6px;font-size:.85rem}
+ #dockActions .ib,#dockActions .textbtn{height:36px}
+}
