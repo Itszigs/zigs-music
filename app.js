@@ -197,6 +197,78 @@ function chartRows(items){
   }).join('')+'</div>';
 }
 
+const picks=[
+ ['Blinding Lights','The Weeknd','5s2wmSjCSk9MD2Yvh8v33r',0],
+ ['One More Time','Daft Punk','3GLXe8LSB7LsTxZToOQ23G',1],
+ ['Midnight City','M83','1eyzqe2QqGZUmfcPZtrIyt',5],
+ ['Runaway','AURORA','1KmjP9oTcQd08zQDWKXQQt',3],
+ ['The Nights','Avicii','2EVackTHZNT88v6EIzW5NO',4]
+].map(([name,creator,code,art])=>({...Library.parseLink('https://open.spotify.com/track/'+code),name,creator,art}));
+function spotifyShelf(){
+ return `<section class="section"><div class="spread"><h2>Spotify picks</h2>${btn('savePicks',picks.every(p=>get(p.id))?'View saved':'Save all','','textbtn')}</div>
+ <div class="grid">${picks.map(t=>`<div class="tile pickCard"><button class="pickOpen" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify"><span class="tilepic">${cover(t.art)}</span><strong>${html(t.name)}</strong><small>${html(t.creator)}</small></button>
+ ${get(t.id)?ib('more','Options for '+t.name,'more','pickSave',18,idArg(t)):ib('savePick','Save '+t.name,'plus','pickSave',18,idArg(t))}</div>`).join('')}</div></section>`;
+}
+async function savePicks(id){
+ await ready;
+ const items=picks.filter(p=>(!id||p.id===id)&&!get(p.id)).map((p,i)=>({...p,imported:Date.now()-i,imports:1,fav:false}));
+ if(!items.length)return navigate('library','music');
+ await change(items);render();toast(items.length===1?'Saved to Music links':'Saved '+items.length+' Spotify links');
+}
+function lyricSearch(t){
+ return `<a class="textbtn wide" href="https://genius.com/search?q=${encodeURIComponent([t.name,t.creator].filter(Boolean).join(' '))}" target="_blank" rel="noopener noreferrer">${icon('search',17)}Find lyrics online</a>`;
+}
+function lyricEditor(t){
+ show('Import lyrics',`<strong>${html(t.name)}</strong><p>Choose an LRC file for timed lines or paste lyrics you have permission to use. Plain text scrolls manually.</p>
+ <input id="lineFile" type="file" accept=".lrc,.txt,text/plain" aria-label="Choose a lyrics file">
+ <textarea id="lineText" aria-label="Lyrics text" maxlength="100000" placeholder="Paste lyrics or timestamped LRC text">${html(t.lyrics||'')}</textarea>
+ ${btn('storeLines','Save lyrics','','primary wide',idArg(t))}${lyricSearch(t)}
+ ${t.lyrics?btn('clearLines','Remove lyrics','','danger wide',idArg(t)):''}`);
+ const box=$('lineText');
+ $('lineFile').onchange=async e=>{
+   const f=e.target.files[0];if(!f)return;
+   if(f.size>400000||!/[.](lrc|txt)$/i.test(f.name))return error('Choose a small .lrc or .txt file.');
+   try{const value=await f.text();if(value.length>100000)return error('Limit lyrics to 100,000 characters.');box.value=value;error('')}
+   catch{error('Couldn’t read this file. Try pasting the text.')}
+ };
+}
+function parseLines(raw){
+ const lines=[],plain=[];
+ const offset=Number(raw.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
+ for(const row of raw.split(/\r?\n/)){
+   const tags=[...row.matchAll(/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g)];
+   if(!tags.length){if(!/^\[[a-z]+:/i.test(row.trim()))plain.push(row);continue}
+   const text=row.slice(tags.at(-1).index+tags.at(-1)[0].length).trim();
+   if(text)for(const tag of tags)lines.push({at:Math.max(0,+tag[1]*60 + +tag[2]+Number('0.'+(tag[3]||0))-offset),text});
+ }
+ return {lines:lines.sort((a,b)=>a.at-b.at),plain:plain.join('\n').trim()};
+}
+let lyricState;
+function showLines(t){
+ if(!t.lyrics)return lyricEditor(t);
+ const {lines,plain}=parseLines(t.lyrics);
+ const active=t.blob&&current===t.id;
+ const content=lines.length?lines.map(({text,at})=>active?`<button data-act="jumpLine" data-time="${at}">${html(text)}</button>`:`<div>${html(text)}</div>`).join(''):html(plain);
+ show('Lyrics',`<div class="spread"><strong>${html(t.name)}</strong>${btn('editLines','Edit','','textbtn',idArg(t))}</div>
+ <div id="lyricView" class="${active&&lines.length?'timed':''}" tabindex="0">${content}</div>
+ ${active?timeline()+transport():t.blob?btn('startLines','Play with lyrics','play','primary wide',idArg(t)):''}
+ ${lyricSearch(t)}`,'lyrics',t.id);
+ lyricState={id:t.id,lines,last:-2};
+ updateProgress();
+}
+function followLines(){
+ const box=$('lyricView');
+ if(!box||!lyricState||lyricState.id!==current||!lyricState.lines.length)return;
+ let index=-1;
+ for(const l of lyricState.lines){if(l.at>audio.currentTime+.03)break;index++}
+ if(index===lyricState.last)return;
+ box.children[lyricState.last]?.classList.remove('lit');
+ lyricState.last=index;
+ const line=box.children[index];
+ line?.classList.add('lit');
+ box.scrollTo({top:line?line.offsetTop-box.clientHeight/2+line.clientHeight/2:0,behavior:reduce.matches?'instant':'smooth'});
+}
+
 function homePage(){
   const top=sharedTop;
   const history=members('history').slice(0,5);
@@ -207,6 +279,7 @@ function homePage(){
     <div class="line">${top.length?btn('tiktok','All TikTok links','library','primary'):btn('library','Open library','library','primary')}${ib('info','How the chart works','info','help',22)}</div>
     </section>
     ${top.length?`<section class="ranking">${chartRows(top)}</section>`:''}
+    ${spotifyShelf()}
     <section class="section"><div class="spread"><h2>Quick access</h2>${btn('library','View library','','textbtn')}</div>
     <div class="grid">${groups.map(([id,label,glyph,pic])=>`<button class="tile" data-act="${id}"><span class="tilepic">${cover(pic)}</span><strong>${html(label)}</strong></button>`).join('')}</div></section>
     ${history.length?`<section class="section"><div class="spread"><h2>Recently played</h2>${btn('history','View all','','textbtn')}</div>${rows(history)}</section>`:''}`;
@@ -341,6 +414,7 @@ function details(t){
     ${t.source==='TikTok'?`<details><summary>${t.blob?'Replace attached audio':'Attach your own audio'}</summary><input type="file" id="attachment" accept="${fileTypes}"></details>`:''}
     ${submit('Save changes')}</form>
     ${t.url?choice('source','link','Open '+t.source+' link',t.url,idArg(t)):''}
+    ${choice('lyrics','note','Lyrics',t.lyrics?'Open saved lyrics':'Find online or import LRC / TXT',idArg(t))}
     ${choice('toList','playlist','Add to playlist','',idArg(t))}
     ${listById(group)?choice('removeFrom','close','Remove from playlist','',idArg(t)):''}
     ${t.blob?choice('saveFile','file','Save audio file','Your original file',idArg(t)):''}
@@ -364,7 +438,7 @@ function openSource(t){
   audio.pause();if(get(t.id))remember(t);
   const external=`<a class="primary wide" href="${html(parsed.url)}" target="_blank" rel="noopener noreferrer">Open in ${parsed.source}</a>`;
   const frame=parsed.embed?`<iframe title="${html(parsed.source)} player" class="${parsed.source==='TikTok'?'tt':'service'}" src="${html(parsed.embed)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin"></iframe>`:para('Use the original link to open this post or sound on TikTok.');
-  show(t.name,`${frame}${external}${get(t.id)?btn('copy','Copy link','link','textbtn wide',idArg(t)):''}`);
+  show(t.name,`${frame}${external}${lyricSearch(t)}${get(t.id)?btn('lyrics',t.lyrics?'Saved lyrics':'Import lyrics','note','secondary wide',idArg(t)):btn('saveFromPlayer','Save to library','plus','secondary wide',idArg(t))}${get(t.id)?btn('copy','Copy link','link','textbtn wide',idArg(t)):''}`);
   const frameEl=modal.querySelector('iframe.tt');
   embedded=frameEl?{track:t,frame:frameEl,meter:listenMeter(()=>recordListen(t))}:null;
 }
@@ -559,8 +633,10 @@ function renderPlayer(){
     ${ib('expand','Now playing','expand','',19)}</div>`;
   updateProgress();
   if(modal.open&&formAction==='expand'&&t)expand();
+  if(modal.open&&formAction==='lyrics'&&t&&lyricState?.id!==current){if(t.lyrics)showLines(t);else expand()}
 }
 function updateProgress(){
+  followLines();
   const ratio=audio.duration?audio.currentTime/audio.duration:0;
   document.querySelectorAll('.seek').forEach(el=>{el.value=ratio*1000;el.style.setProperty('--pos',ratio*100+'%')});
   document.querySelectorAll('.elapsed').forEach(el=>el.textContent=time(audio.currentTime));
@@ -570,7 +646,7 @@ function updateProgress(){
 function expand(){
   const t=get(current);
   if(!t)return tracks.length?queueDialog():importDialog('audioImport');
-  show('Now playing',`<div class="full">${cover(art(t))}<h2>${html(t.name)}</h2>${timeline()}${transport()}</div>`,'expand');
+  show('Now playing',`<div class="full">${cover(art(t))}<h2>${html(t.name)}</h2>${timeline()}${transport()}${btn('lyrics','Lyrics','note','secondary wide',idArg(t))}</div>`,'expand');
   updateProgress();
 }
 function queueDialog(){
@@ -617,6 +693,21 @@ function step(n){
 async function handle(b){
   const {act,id}=b.dataset,t=get(id);
   switch(act){
+    case 'pick':return openSource(t||picks.find(p=>p.id===id));
+    case 'saveFromPlayer':await savePicks(id);return openSource(get(id));
+    case 'savePick':return savePicks(id);
+    case 'savePicks':return savePicks();
+    case 'lyrics':return showLines(t);
+    case 'editLines':return lyricEditor(t);
+    case 'startLines':await start(t);return showLines(t);
+    case 'jumpLine':if(Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,Number(b.dataset.time));return;
+    case 'clearLines':await change([{...t,lyrics:''}]);modal.close();return toast('Lyrics removed');
+    case 'storeLines':{
+      const lyrics=$('lineText').value.trim(),parsed=parseLines(lyrics);
+      if(!parsed.lines.length&&!parsed.plain)return error('Add some lyrics before saving.');
+      if(lyrics.length>100000||parsed.lines.length>3000)return error('That file is too large.');
+      const item={...t,lyrics};await change([item]);return showLines(item);
+    }
     case 'home':case 'search':case 'library':return navigate(act);
     case 'recent':case 'likes':case 'tiktok':case 'files':case 'music':case 'history':case 'all':case 'playlists':return navigate('library',act);
     case 'collection':return navigate('library',id);

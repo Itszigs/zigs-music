@@ -176,3 +176,15 @@ iframe{display:block;border:none;margin:0 auto 15px;border-radius:12px;backgroun
 .trust{display:flex;align-items:flex-start;gap:11px;cursor:pointer;font-size:.92rem;margin:18px 0}
 .trust input{width:18px;height:18px;accent-color:var(--pale);margin:2px 0;cursor:pointer}
 .trust small{display:block;font-size:.82rem;margin-top:3px;color:var(--muted)}
+.pickCard{position:relative}
+.pickOpen{width:100%;display:block;text-align:left}
+.pickOpen small{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib.pickSave{position:absolute;top:8px;right:8px;width:36px;height:36px;color:white;background:#080b10cc;backdrop-filter:blur(10px)}
+.ib.pickSave:hover{background:#172539;color:var(--pale)}
+iframe.service[src*="spotify.com/embed/track"]{height:160px}
+#lineFile{width:100%;font-size:.875rem;margin:4px 0 16px}
+#lyricView{position:relative;overflow-y:auto;overscroll-behavior:contain;max-height:42vh;margin:16px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:1.18rem;font-weight:650;scrollbar-width:thin}
+#lyricView.timed{height:36vh;padding:14vh 0;mask-image:linear-gradient(transparent,black 15%,black 85%,transparent)}
+#lyricView button{display:block;text-align:left;width:100%;font-size:1.32rem;font-weight:700;letter-spacing:-.03em;padding:8px 0;color:#9da6b1;transition:color .35s,transform .35s;transform-origin:left center;transform:scale(.94);overflow-wrap:anywhere}
+#lyricView button.lit{color:var(--pale);transform:scale(1)}
+#lyricView button:hover{color:white}
