@@ -131,6 +131,7 @@ function navigate(view,nextGroup='all'){
   currentView=view;group=nextGroup;query='';
   render();if(view==='home')loadChart();window.scrollTo(0,0);
   $('page').animate?.([{opacity:0.65,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:reduce.matches?0:170});
+  if(view==='home'&&location.hash)offerConnection().catch(failed);
   if(view==='search')$('search').focus({preventScroll:true});
 }
 function navigation(){
@@ -432,9 +433,39 @@ function tikLink(value){
  const parsed=Library.parseLink(url);
  return parsed?.source==='TikTok'?parsed:null;
 }
+function fullPost(value){
+ const raw=String(value).trim();
+ return /^\d{10,24}$/.test(raw)?tikLink('https://www.tiktok.com/video/'+raw):tikLink(raw);
+}
+async function offerConnection(){
+ const link=location.hash.match(/^#connect=(vm|vt)\.([\w-]{3,80})\.(\d{10,24})$/);
+ if(!link||!unlockKey||!ready)return;
+ const active=ready;
+ await active;
+ if(!unlockKey||active!==ready||modal.open||location.hash!==link[0])return;
+ const short=tikLink('https://'+link[1]+'.tiktok.com/'+link[2]+'/');
+ const post=fullPost(link[3]);
+ if(!short||!post?.embed)return;
+ const item=tracks.find(t=>t.url===short.url||t.shortUrl===short.url);
+ history.replaceState(null,'',location.pathname+location.search);
+ if(item&&!item.blob&&item.url===short.url){
+  show('Connect TikTok post',`<strong>${html(item.name)}</strong>
+   ${para('Connect the saved short link '+short.url+' to the post below. Your title, likes and playlists stay the same.')}
+   <form>${field('TikTok post link or ID','fullPost',post.url,'','required maxlength="2400"')}
+   ${submit('Connect post')}</form>`,'connectPost',item.id);
+  return;
+ }
+ const saved=item||tracks.find(t=>t.source==='TikTok'&&tikLink(t.url)?.id===post.id);
+ if(saved){navigate('library','tiktok');toast('Already in your library.');return}
+ importDialog('tikImport');$('url').value=post.url;
+ error('This short link isn’t in this library. Use the original browser and profile to keep your saved title, or import it here.');
+}
+window.addEventListener('hashchange',()=>offerConnection().catch(failed));
 function postFromMetadata(meta){
- const url=tikLink(meta?.data?.url||meta?.url||'');
- if(url?.embed)return url;
+ for(const candidate of [meta?.data?.url,meta?.url,meta?.data?.canonical,meta?.data?.canonicalUrl,meta?.data?.publisherUrl]){
+  const url=tikLink(candidate||'');
+  if(url?.embed)return url;
+ }
  const id=String(meta?.html||'').match(/data-video-id\s*=\s*["'](\d{10,24})["']/i)?.[1];
  if(id)return tikLink('https://www.tiktok.com/video/'+id);
  const cited=String(meta?.html||'').match(/cite=["'](https:\/\/[^"']+)["']/i)?.[1];
@@ -444,26 +475,29 @@ function postFromMetadata(meta){
 async function resolvePost(short,secondary=false){
  const encoded=encodeURIComponent(short.url);
  const endpoint=secondary?'https://api.microlink.io/?url='+encoded+'&video=false&audio=false&screenshot=false':'https://www.tiktok.com/oembed?url='+encoded;
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),secondary?12000:6000);
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),secondary?30000:8000);
  try{
   const r=await fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:ctrl.signal});
   if(r.ok)return postFromMetadata(await r.json());
- }catch{}finally{clearTimeout(timer)}
+  if(secondary)throw new SoundError(r.status===429?'Microlink has reached its lookup limit. Enter the post ID below or try later.':'Microlink could not open this link. Enter the full post link or ID.');
+ }catch(e){
+  if(secondary)throw e instanceof SoundError?e:new SoundError(ctrl.signal.aborted?'The lookup timed out. Enter a post ID or retry.':'Could not contact Microlink. Enter the post ID or try later.');
+ }finally{clearTimeout(timer)}
  return null;
 }
 function showShort(t){
  show('TikTok short link',`<strong>${html(t.name)}</strong>
  ${para('Saved in your library. TikTok did not return a playable post. Paste the full post link below, or try a second lookup.')}
- <form>${field('Full TikTok post link','fullPost','','https://www.tiktok.com/@creator/video/…','required maxlength="2400"')}
+ <form>${field('Full TikTok post link or numeric ID','fullPost','','https://www.tiktok.com/@creator/video/…','required maxlength="2400"')}
  ${submit('Connect post')}</form>
  ${btn('lookupPost','Look up with Microlink','search','secondary wide',idArg(t))}
  ${para('This optional lookup sends the public TikTok short link to Microlink.')}
  ${btn('attachSound','Add my audio or video','file','textbtn wide',idArg(t))}`,'connectPost',t.id);
 }
 async function connectPost(t,post){
- if(!post?.embed)return error('No playable post found. Paste a full TikTok video link or attach your own file.');
+ if(!post?.embed)return error('Enter a full TikTok post link or the numeric ID after /video/.');
  const saved=get(t.id);
- if(!saved||!modal.open||dialogId!==t.id||formAction!=='connectPost')return;
+ if(!saved||!modal.open||dialogId!==t.id||formAction!=='connectPost'||saved.url!==t.url)return;
  const item={...saved,url:post.url,creator:post.creator||saved.creator,shortUrl:t.url};
  await change([item]);render();
  if(modal.open&&dialogId===item.id)openSource(item);
@@ -507,7 +541,7 @@ async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
   if(key==='connectPost'){
-    return connectPost(get(id),tikLink($('fullPost').value));
+    return connectPost(get(id),fullPost($('fullPost').value));
   }else if(key==='directImport'){
     await ready;
     if(!db)return error('Storage is unavailable. Enable browser storage before saving a sound.');
@@ -933,7 +967,12 @@ async function handle(b){
       b.disabled=true;b.textContent='Looking up post…';
       try{
         const post=await resolvePost(Library.parseLink(t.url),true);
-        if(b.isConnected&&modal.open)await connectPost(t,post);
+        if(b.isConnected&&modal.open){
+          if(!post)return error('Microlink returned no post ID. Enter a full post link or numeric ID.');
+          await connectPost(t,post);
+        }
+      }catch(e){
+        if(b.isConnected&&modal.open){if(e instanceof SoundError)error(e.message);else failed(e)}
       }finally{b.disabled=false;b.textContent='Look up with Microlink'}
       return;
     }
