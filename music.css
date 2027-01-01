@@ -451,3 +451,13 @@ body:has(#player.pipHelp){--dock:260px}
  .pipSteps:not([hidden]){font-size:.77rem;gap:5px;padding:8px 10px}
  body:has(#player.pipHelp){--dock:calc(260px + 28vh + var(--foot))}
 }
+
+#fromDevice{margin:18px 0 7px;background:#a2c6e510;border:1px solid #a2c6e526;padding:15px}
+#fromDevice svg,.linkedPost svg{flex:none}
+#fromDevice small{font-size:.8rem;margin-top:3px}
+.localPick{padding:21px 12px;background:#a2c6e508;border-color:#94bad99c}
+.localPick small,.linkedPost,.shortCode{font-size:.8rem;color:var(--muted)}
+.linkedPost,.shortCode{overflow-wrap:anywhere;line-height:1.55}
+.linkedPost{display:flex;align-items:center;gap:7px}
+.shortHelp summary{cursor:pointer;color:var(--pale)}
+.shortHelp a{display:flex;align-items:center;justify-content:center;text-decoration:none;color:white}
