@@ -142,7 +142,7 @@ const Accounts=(()=>{
   try{
    const r=await fetch(site+'/functions/v1/zigs-link',{method:'POST',headers:{apikey,'Content-Type':'text/plain'},
     signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',body:url});
-   if(r.status===429)return {limited:true};
+   if([401,403,424,429].includes(r.status))return {limited:true};
    return r.ok?{post:(await r.json()).post}:{};
   }finally{clearTimeout(timer)}
  }

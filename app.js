@@ -3,6 +3,9 @@
 const $ = id=> document.getElementById(id);
 const html = s=> String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const icons={
+  chevron:'M9 5l7 7-7 7',
+  backArrow:'M15 5l-7 7 7 7',
+  blocks:'M5 3h4q1 0 1 1v5q0 1-1 1H4q-1 0-1-1V5q0-2 2-2ZM17.5 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7ZM4 14h5q1 0 1 1v5q0 1-1 1H5q-2 0-2-2v-4q0-1 1-1ZM15 14h5q1 0 1 1v4q0 2-2 2h-4q-1 0-1-1v-5q0-1 1-1Z',
   lockSmall:'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM8 10V7a4 4 0 1 1 8 0v3M12 14v3',
   arrow:'M4 12h16 M14 6l6 6-6 6',
   clipboard:'M8 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M8 3h8v5H8z M8 13h8m-8 4h5',
@@ -69,7 +72,14 @@ const get=id=>tracks.find(t=>t.id===id);
 const listById=id=>lists.find(l=>l.id===id);
 const newId=()=>self.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 const saveLists=()=>storage.set('zigs.playlists',JSON.stringify(lists));
-const art=t=>t.art??(t.source==='TikTok'?Number(tikLink(t.url)?.id?.slice(-4))%6||0:t.source?5:3);
+const art=t=>{
+ if(t.art!=null)return t.art;
+ if(t.source==='TikTok'){
+  const last=Number(tikLink(t.url)?.id?.slice(-4));
+  return Number.isFinite(last)?last%6:Math.abs(t.imported||0)%6;
+ }
+ return t.source?5:3;
+};
 const idArg=t=>`data-id="${html(t.id)}"`;
 function warn(msg){$('storageNotice').textContent=msg;$('storageNotice').hidden=false}
 function toast(msg){
@@ -221,23 +231,89 @@ function enterPanel(el,y=10){
 function navigate(view,nextGroup='all'){
   if(modal.open)modal.close();
   currentView=view;group=nextGroup;query='';
-  render();if(view==='home')loadChart();window.scrollTo(0,0);
-  enterPanel($('page'));
+  // A fresh content region avoids retaining an inert subtree after a modal
+  // or third-party iframe closes. Keep the player and its media untouched.
+  const page=$('page');
+  if(page.replaceWith){
+    const fresh=document.createElement('div');fresh.id='page';page.replaceWith(fresh);
+  }
+  if(view==='home')loadChart(false);
+  render();window.scrollTo(0,0);
+  enterPanel($('page').firstElementChild,7);
   if(view==='home'&&location.hash)offerConnection().catch(failed);
   if(view==='search')$('search').focus({preventScroll:true});
 }
 function navigation(){
-  const isLib=currentView==='library';
-  const nav=(act,label,glyph,on)=>btn(act,label,glyph,'navlink'+(on?' active':''),on?'aria-current="page"':'');
-  const home=nav('home','Home','home',currentView==='home'),search=nav('search','Search','search',currentView==='search');
-  $('rail').innerHTML=`<button class="brand" data-act="home" aria-label="Zigs Music home">${brand}<span>Zigs Music</span></button>
-    <nav aria-label="Main">${home}${search}${nav('library','Your Library','library',isLib&&group!=='likes'&&!listById(group))}${nav('likes','Liked songs','heart',isLib&&group==='likes')}</nav>
+  const lib=currentView==='library',list=lib&&listById(group);
+  const items=[
+   ['home','Home','home',currentView==='home'],
+   ['search','Search','search',currentView==='search'],
+   ['library','Your Library','library',lib&&!list&&!['likes','history'].includes(group)],
+   ['likes','Liked songs','heart',lib&&group==='likes'],
+   ['history','History','time',lib&&group==='history']
+  ];
+  const nav=([act,label,glyph,on])=>`<button type="button" class="navlink${on?' active':''}" data-act="${act}" ${on?'aria-current="page"':''} ${['menu','import'].includes(act)?'aria-haspopup="dialog"':''}>
+    <span class="navGlyph">${icon(glyph,22)}</span><span>${label}</span></button>`;
+  const rail=$('rail'),mobile=$('mobile');
+  const index=items.findIndex(i=>i[3]);
+  rail.style.setProperty('--route',Math.max(0,index));
+  rail.classList.toggle('onList',index<0);
+  rail.innerHTML=`<button class="brand" data-act="home" aria-label="Zigs Music home">${brand}<span>Zigs Music</span></button>
+    <button class="addMusic" data-act="import" aria-haspopup="dialog">${icon('plus',20)}Import music</button>
+    <nav aria-label="Main" class="railNav">${items.map(nav).join('')}</nav>
     <div class="railLists"><div class="spread">${btn('playlists','Playlists','','railTitle')}${ib('newList','New playlist','plus','',18)}</div>
-      ${lists.length?lists.map(l=>`<button class="navlink ${group===l.id?'active':''}" data-act="collection" ${idArg(l)}>${cover(l.art)}<span>${html(l.name)}</span></button>`).join(''):btn('newList','Create playlist','playlist','navlink')}
+      ${lists.length?lists.map(l=>`<button class="navlink ${list?.id===l.id?'active':''}" data-act="collection" ${list?.id===l.id?'aria-current="page"':''} ${idArg(l)}>${cover(l.art)}<span>${html(l.name)}</span></button>`).join(''):btn('newList','Create playlist','playlist','navlink')}
     </div>
-    <div class="railEnd">${btn('support','Supporter Hub','support','navlink')}${btn('settings','Settings','settings','navlink')}</div>`;
-  $('mobile').innerHTML=home+search+nav('import','Import','plus',false)+nav('library','Library','library',isLib)+nav('settings','Settings','settings',false);
+    <div class="railEnd">
+     <button class="railMenu" data-act="menu" aria-haspopup="dialog"><span class="railArt" aria-hidden="true">${cover(avatar||0)}<i></i></span>
+       <span>Menu</span>${icon('blocks',18)}</button>
+     ${btn('settings','Settings','settings','navlink')}
+    </div>`;
+  mobile.style.setProperty('--route',lib?3:currentView==='search'?1:0);
+  mobile.innerHTML=[items[0],items[1],['import','Import','plus',false],['library','Library','library',lib],['menu','Menu','blocks',false]].map(nav).join('');
 }
+function openMenu(){
+ const cards=[
+  ['likes','Liked songs','heart',1,'255,159,153'],
+  ['history','History','time',0,'130,178,255'],
+  ['playlists','Playlists','playlist',4,'255,197,122'],
+  ['tiktok','TikTok imports','tiktok',2,'136,213,225']
+ ];
+ const identity=unlockKey===true?'Sign in or create an account':unlockKey?.cloud?'View and edit profile':'Profile on this device';
+ const quick=[['queue','Play queue','queue'],['appearance','Appearance','stars'],['settings','Settings','settings'],['support','Supporter Hub','support']];
+ show('Menu',`<div class="menuSurface">
+   <button class="menuProfile" data-act="profile"><span class="menuFace">${avatarContent(avatar,profile)}</span>
+    <span class="title"><strong>${html(profile||'Profile')}</strong><small>${identity}</small></span>${icon('chevron',19)}</button>
+   <div class="menuActions">${btn('import','Import music','plus','addMusic')}${btn('newList','New playlist','playlist','newMusic')}</div>
+   <div class="albumMenu">${cards.map(([key,label,glyph,pic,tint],i)=>{
+    const count=key==='playlists'?lists.length:members(key).length;
+    return `<button data-act="${key}" class="albumJump" style="--ink:${tint};--delay:${i}" aria-label="${label}, ${count} ${key==='playlists'?'playlist':'track'}${count===1?'':'s'}">
+     <span class="jumpCount">${icon(glyph,17)}${count}</span><strong>${label}</strong>
+     <span class="jumpArt" aria-hidden="true"><i></i>${cover(pic)}</span></button>`;
+   }).join('')}</div>
+   <div class="menuTools">${quick.map(([act,title,glyph])=>btn(act,title,glyph,'toolJump')).join('')}</div>
+  </div>`,'menu');
+}
+function closeMenu(){
+ if(!modal.open||formAction!=='menu'||reduce.matches||!modal.animate)return modal.close();
+ const exiting=modal.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(24px)'}],{duration:135,easing:'ease-in',id:'exitMenu'});
+ exiting.onfinish=()=>{if(modal.open&&formAction==='menu')modal.close()};
+}
+let menuSwipe;
+modal.addEventListener('touchstart',event=>{
+ menuSwipe=null;
+ if(formAction!=='menu'||modal.scrollTop>0||event.touches.length!==1||event.target.closest('button'))return;
+ const y=event.touches[0].clientY;
+ if(y-modal.getBoundingClientRect().top<=72)menuSwipe={x:event.touches[0].clientX,y};
+},{passive:true});
+modal.addEventListener('touchend',event=>{
+ const from=menuSwipe;menuSwipe=null;
+ if(!from||formAction!=='menu')return;
+ const end=event.changedTouches[0];
+ if(end.clientY-from.y>44&&Math.abs(end.clientX-from.x)<70)closeMenu();
+},{passive:true});
+modal.addEventListener('touchcancel',()=>menuSwipe=null,{passive:true});
+
 function render(){
   navigation();
   const home=currentView==='home',search=currentView==='search';
@@ -251,11 +327,11 @@ function render(){
   renderPlayer();
 }
 let sharedTop=[],chartError=false;
-function loadChart(){
+function loadChart(refresh=true){
   if(!unlockKey)return;
   sharedTop=tracks.filter(t=>t.source==='TikTok'&&t.plays>0)
     .sort((a,b)=>b.plays-a.plays||b.lastPlay-a.lastPlay).slice(0,10);
-  if(currentView==='home')homePage();
+  if(refresh&&currentView==='home')homePage();
 }
 async function recordListen(t){
   if(!unlockKey||t?.source!=='TikTok')return;
@@ -347,7 +423,7 @@ function followLines(){
 function homePage(){
   const top=sharedTop,history=members('history').slice(0,5);
   const old=$('homeUrl');
-  if(old&&document.activeElement===old)return;
+  if(old&&(document.activeElement===old||old.value))return;
   $('page').innerHTML=`<section class="quickImport" aria-label="TikTok import">
     <div class="heroCopy">
       <div class="heroKicker">${icon('tiktok',16)} TikTok</div>
@@ -426,8 +502,13 @@ function rows(items){
 
 let dialogId, formAction;
 function show(title,body,action='',id=''){
+  const inMenu=modal.open&&(formAction==='menu'||modal.dataset.fromMenu==='yes');
+  modal.dataset.fromMenu=inMenu&&action!=='menu'?'yes':'no';
+  modal.dataset.panel=action;
+  modal.dataset.import=['tikImport','musicImport','audioImport','directImport','confirmTik'].includes(action)?'yes':'no';
+  const back=modal.dataset.fromMenu==='yes'?ib('menu','Back to menu','backArrow','toMenu',18):'';
   dialogId=id;formAction=action;
-  modal.innerHTML=`<div class="spread modalHead"><h2 id="modalHeading">${html(title)}</h2>${ib('close','Close','close')}</div><div class="body">${body}</div><p id="error" role="alert"></p>`;
+  modal.innerHTML=`<div class="spread modalHead">${back}<h2 id="modalHeading">${html(title)}</h2>${ib('close','Close','close')}</div><div class="body">${body}</div><p id="error" role="alert"></p>`;
   if(!modal.open)modal.showModal();else enterPanel(modal.querySelector('.body'),6);
   modal.scrollTop=0;
 }
@@ -652,7 +733,7 @@ function setupTikInput(id='url'){
  form.addEventListener('submit',e=>{
   clearTimeout(timer);
   if(!input.value.trim()){e.preventDefault();e.stopPropagation();pasteLink(input);return}
-  if(id==='homeUrl'){e.preventDefault();findShared(input.value)}
+  if(id==='homeUrl'){e.preventDefault();const url=input.value;input.value='';input.dispatchEvent(new Event('input'));findShared(url)}
  });
  input.oninput=e=>{
   clearTimeout(timer);
@@ -670,7 +751,7 @@ async function previewTik(form){
  const active=()=>form.isConnected&&modal.open&&input.value===value;
  input.readOnly=true;
  try{
-  button.textContent='Finding…';button.setAttribute('aria-busy','true');
+  button.textContent='Finding…';button.setAttribute('aria-label','Finding TikTok post');button.setAttribute('aria-busy','true');
   await ready;
   if(!active())return;
   const short=link.id.startsWith('tt:s:')?link:null;
@@ -835,7 +916,6 @@ async function saveLocalTik(form){
 function importDialog(kind='audioImport'){
   pendingTik=null;
   const local=kind==='audioImport',music=kind==='musicImport',direct=kind==='directImport';
-  if(currentView!=='library')navigate('library');
   show('Import music',`<div class="chips tabs">${[['tikImport','TikTok'],['audioImport','Files'],['directImport','File URL'],['musicImport','Music']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
     <form>${kind==='tikImport'?`
       <div class="pasteGuide">Copy a video link from TikTok and paste it here.</div>
@@ -864,7 +944,9 @@ function libraryAfterImport(items,key,message){
   if(listById(group)){
     const list=listById(group); list.ids=[...new Set([...list.ids,...items.map(t=>t.id)])];saveLists();
   }else group=key;
-  modal.close();render();toast(message);
+  if(currentView!=='library')navigate('library',group);
+  else{modal.close();render()}
+  toast(message);
 }
 async function handleSubmit(form){
   const key=formAction,id=dialogId;
@@ -1770,7 +1852,8 @@ async function handle(b){
     case 'home':case 'search':case 'library':return navigate(act);
     case 'recent':case 'likes':case 'tiktok':case 'files':case 'music':case 'history':case 'all':case 'playlists':return navigate('library',act);
     case 'collection':return navigate('library',id);
-    case 'close':return modal.close();
+    case 'menu':return openMenu();
+    case 'close':return formAction==='menu'?closeMenu():modal.close();
     case 'appearance':return appearance();
     case 'profile':return profileDialog();
     case 'artPrev':return chooseSleeve(sleeveIndex-1);
@@ -1911,7 +1994,12 @@ document.addEventListener('click',e=>{
   if(b&&!b.disabled)handle(b).catch(failed);
   if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}
 });
-modal.addEventListener('close',()=>{if(!modal.open){pendingTik=null;modal.replaceChildren();formAction=''}});
+modal.addEventListener('close',()=>{
+ if(!modal.open){
+  pendingTik=null;modal.replaceChildren();formAction='';
+  modal.dataset.panel='';modal.dataset.fromMenu='no';modal.dataset.import='no';
+ }
+});
 modal.onsubmit=async e=>{
   e.preventDefault();const button=e.target.querySelector('button[type=submit]');
   if(button.disabled)return;button.disabled=true;
