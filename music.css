@@ -196,3 +196,8 @@ iframe.service[src*="spotify.com/embed/track"]{height:160px}
 .pickCard strong,.pickCard small{padding-inline:4px}
 .pickCard small{color:#b4bfce}
 .pickCard .ib.pickSave{top:14px;right:14px;background:#0b111bdd;color:var(--pale);border:1px solid #ffffff25}
+.fullCatalog{display:inline-flex;align-items:center;gap:6px;color:var(--pale);font-size:.87rem;font-weight:600;text-decoration:none}
+.fullCatalog:hover{text-decoration:underline}
+.musicNote{display:grid;place-items:center;background:#1a2938;color:var(--pale);width:46px;height:46px;flex:none;border-radius:8px}
+#results .muted{font-size:.86rem}
+#results .spread{flex-wrap:wrap;gap:8px}

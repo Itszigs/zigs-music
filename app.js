@@ -147,7 +147,7 @@ function render(){
   const home=currentView==='home',search=currentView==='search';
   const title=home?'Home':search?'Search':'Your Library';
   $('head').innerHTML=`<h1>${title}</h1>
-   ${home?`<button class="find" data-act="search">${icon('search',19)}Search your music<kbd>/</kbd></button>`:''}
+   ${home?`<button class="find" data-act="search">${icon('search',19)}Search Spotify or your library<kbd>/</kbd></button>`:''}
    ${currentView==='library'?btn('import','Import','plus','primary','id="import"'):''}
    ${ib('appearance','Appearance','stars','cosmic')}
    <button class="avatar" aria-label="Profile" title="${html(profile||'Profile')}" data-act="profile">${avatarContent(avatar,profile)}</button>`;
@@ -226,7 +226,7 @@ function spotifyShelf(){
 }
 async function savePicks(id){
  await ready;
- const items=picks.filter(p=>(!id||p.id===id)&&!get(p.id)).map((p,i)=>({...p,imported:Date.now()-i,imports:1,fav:false}));
+ const items=(id?[candidates.get(id)].filter(Boolean):picks).filter(p=>(!id||p.id===id)&&!get(p.id)).map((p,i)=>({...p,imported:Date.now()-i,imports:1,fav:false}));
  if(!items.length)return navigate('library','music');
  await change(items);render();toast(items.length===1?'Saved to Music links':'Saved '+items.length+' Spotify links');
 }
@@ -299,13 +299,90 @@ function homePage(){
     <div class="grid">${groups.map(([id,label,glyph,pic])=>`<button class="tile" data-act="${id}"><span class="tilepic">${cover(pic)}</span><strong>${html(label)}</strong></button>`).join('')}</div></section>
     ${history.length?`<section class="section"><div class="spread"><h2>Recently played</h2>${btn('history','View all','','textbtn')}</div>${rows(history)}</section>`:''}`;
 }
+const fold=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+let directory, pending, searchTimer, directoryError=false;
+const candidates=new Map(picks.map(t=>[t.id,t]));
+function readIndex(csv){
+ const index=[],seen=new Set();
+ const lines=csv.split('\n'),cols=lines.shift().split(',').map(s=>s.trim().replaceAll('"',''));
+ const id=cols.indexOf('track_id'),artist=cols.includes('artists')?cols.indexOf('artists'):cols.indexOf('track_artist'),title=cols.indexOf('track_name'),pop=cols.indexOf('popularity');
+ if(Math.min(id,artist,title)<0)throw Error('Missing columns');
+ for(const line of lines){
+  const cells=[];let field='',quoted=false;
+  for(let i=0;i<line.length&&cells.length<=Math.max(id,artist,title,pop);i++){
+   const c=line[i];
+   if(c==='"'){if(quoted&&line[i+1]==='"'){field+=c;i++}else quoted=!quoted}
+   else if(c===','&&!quoted){cells.push(field);field=''}else field+=c;
+  }
+  cells.push(field);
+  const code=cells[id],name=cells[title],creator=cells[artist]?.replaceAll(';',', ');
+  if(!/^[a-zA-Z0-9]{22}$/.test(code)||!name||!creator||seen.has(code))continue;
+  seen.add(code);index.push({code,name,creator,key:fold(name+' '+creator),score:+cells[pop]||0});
+ }
+ if(!index.length)throw Error('Empty directory');
+ return index.sort((a,b)=>b.score-a.score);
+}
+async function loadDirectory(){
+ if(pending||directory)return;
+ pending=true;directoryError=false;
+ for(const path of ['alma-frankenstein/spotify_dataset/511a936e5ba6cc65e80544900b8b58014c817cc7/dataset.csv','rfordatascience/tidytuesday/main/data/2020/2020-01-21/spotify_songs.csv']){
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),18000);
+  try{
+   const r=await fetch('https://raw.githubusercontent.com/'+path,{referrerPolicy:'no-referrer',credentials:'omit',cache:'force-cache',signal:abort.signal});
+   if(!r.ok)continue;
+   directory=readIndex(await r.text());break;
+  }catch{}finally{clearTimeout(timer)}
+ }
+ pending=false;directoryError=!directory;
+ if(unlockKey&&currentView==='search'&&$('results'))resultPage();
+}
+function musicMatches(q){
+ const key=fold(q),terms=key.split(' '),found=[],seen=new Set();
+ const add=t=>{
+  const k=fold(t.name+' '+t.creator);
+  if(seen.has(k)||get(t.id)||found.some(x=>x.id===t.id))return;
+  seen.add(k);found.push(t);candidates.set(t.id,t);
+ };
+ const direct=Library.parseLink(q);
+ if(direct?.source==='Spotify'){
+  add(picks.find(p=>p.id===direct.id)||{...direct,name:direct.title,creator:''});return found;
+ }
+ for(const t of picks)if(!q||terms.every(w=>fold(t.name+' '+t.creator+' spotify').includes(w)))add(t);
+ if(key.length>=2&&directory){
+  const exact=[],prefix=[],other=[];
+  for(const entry of directory){
+   if(!terms.every(w=>entry.key.includes(w)))continue;
+   const dest=fold(entry.name)===key?exact:entry.key.startsWith(key)?prefix:other;
+   if(dest.length<40)dest.push(entry);
+  }
+  for(const {code,name,creator} of [...exact,...prefix,...other]){
+   if(found.length>=12)break;
+   add({...Library.parseLink('https://open.spotify.com/track/'+code),name,creator});
+  }
+ }
+ return found;
+}
 function searchPage(){
-  $('page').innerHTML=`<label class="searchbar">${icon('search',23)}<input type="search" autocapitalize="off" autocomplete="off" id="search" placeholder="Search songs, playlists and links" aria-label="Search your music" value="${html(query)}"></label><div id="results"></div>`;
-  $('search').oninput=e=>{query=e.target.value;resultPage()};resultPage();
+ $('page').innerHTML=`<label class="searchbar">${icon('search',23)}<input type="search" autocapitalize="off" autocomplete="off" id="search" placeholder="Search Spotify or your library" aria-label="Search Spotify or your library" maxlength="300" value="${html(query)}"></label><div id="results"></div>`;
+ $('search').oninput=e=>{query=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if($('results')&&currentView==='search')resultPage()},140)};resultPage();
 }
 function resultPage(){
-  const items=findResults(), matches=lists.filter(l=>l.name.toLowerCase().includes(query.trim().toLowerCase()));
-  $('results').innerHTML=`${matches.length?playlistGrid(matches):''}<section class="section"><h2>${query?'Results':'All music'}</h2>${items.length?rows(items):query?'<p class="muted">No matching tracks or links.</p>':empty(false)}</section>`;
+ const q=query.trim(),items=findResults(), matches=lists.filter(l=>l.name.toLowerCase().includes(q.toLowerCase()));
+ const lookup=fold(q).length>=2&&!Library.parseLink(q);
+ if(lookup&&!directory&&!directoryError)loadDirectory();
+ const hits=musicMatches(q);
+ const more=lookup?`<a class="fullCatalog" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/search/${encodeURIComponent(q)}">${icon('search',17)}Search all of Spotify</a>`:'';
+ const status=lookup&&pending?'Searching Spotify listings…':lookup&&directoryError?'Listings unavailable. Try the full Spotify search.':lookup&&!hits.length?'No more matches in the index. Try the full Spotify search.':'';
+ $('results').innerHTML=`${matches.length?playlistGrid(matches):''}
+ ${items.length?`<section class="section"><h2>Your library</h2>${rows(items)}</section>`:''}
+ <section class="section"><div class="spread"><h2>${q?'Spotify':'Spotify picks'}</h2>${more}</div>
+ <div class="rows">${hits.map(t=>`<article class="track"><button class="openTrack" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify">
+ ${picks.some(p=>p.id===t.id)?`<span class="thumb">${trackCover(t)}</span>`:`<span class="musicNote">${icon('note',21)}</span>`}
+ <span class="title"><strong>${html(t.name)}</strong><small>${html(t.creator||'Spotify')}</small></span></button>
+ ${ib('savePick','Save '+t.name,'plus','',20,idArg(t))}</article>`).join('')}</div>
+ <p class="muted" role="status">${status}</p>
+ ${lookup&&directoryError?btn('retrySearch','Retry','','textbtn'):''}
+ <p class="muted">${!q?'Search by title or artist, or paste a Spotify link.':lookup?'Results from a public track index. Paste a Spotify link to add missing songs.':''}</p></section>`;
 }
 function playlistGrid(items){
   return `<div class="grid">${items.map(l=>`<button class="tile" data-act="collection" ${idArg(l)}><span class="tilepic">${cover(l.art)}</span><strong>${html(l.name)}</strong><small>${members(l.id).length} items</small></button>`).join('')}</div>`;
@@ -708,7 +785,8 @@ function step(n){
 async function handle(b){
   const {act,id}=b.dataset,t=get(id);
   switch(act){
-    case 'pick':return openSource(t||picks.find(p=>p.id===id));
+    case 'retrySearch':directoryError=false;return resultPage();
+    case 'pick':return openSource(t||candidates.get(id));
     case 'saveFromPlayer':await savePicks(id);return openSource(get(id));
     case 'savePick':return savePicks(id);
     case 'savePicks':return savePicks();
