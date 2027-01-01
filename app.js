@@ -3,6 +3,7 @@
 const $ = id=> document.getElementById(id);
 const html = s=> String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const icons={
+  screen:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M10 9l5 3-5 3Z',
   home:'M3.3 10.1 10.7 4q1.3-1.1 2.6 0l7.4 6.1v9.1q0 1.6-1.6 1.6h-4.4v-6.2H9.3v6.2H4.9q-1.6 0-1.6-1.6z',
   search:'M18 10.6a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
   library:'M4 3.7v16.6M9 3.7v16.6M14 4.5l6.3 15.2',
@@ -261,6 +262,7 @@ function homePage(){
     <p>${chartError?'Chart unavailable. Reopen Home to retry.':top.length?'Your most played TikTok imports in this browser.':'Listen to a TikTok import in Zigs to start your chart.'}</p>
     <div class="line">${top.length?btn('tiktok','All TikTok imports','library','primary'):btn('library','Open library','library','primary')}${ib('info','How the chart works','info','help',22)}</div>
     </section>
+    ${modeChoice()}
     ${top.length?`<section class="ranking">${chartRows(top)}</section>`:''}
     <section class="section"><div class="spread"><h2>Quick access</h2>${btn('library','View library','','textbtn')}</div>
     <div class="grid">${groups.map(([id,label,glyph,pic])=>`<button class="tile" data-act="${id}"><span class="tilepic">${cover(pic)}</span><strong>${html(label)}</strong></button>`).join('')}</div></section>
@@ -293,6 +295,7 @@ function libraryPage(){
   const list=listById(group),items=members(group);
   const label=list?.name||groups.find(([id])=>id===group)?.[1]||({history:'Recently played',music:'Music links',all:'All music'})[group];
   $('page').innerHTML=`<div class="chips">${[['all','All'],['likes','Liked'],['tiktok','TikTok'],['files','Local files'],['music','Music links'],['playlists','Playlists']].map(([key,l])=>btn(key,l,'',group===key?'chip chosen':'chip',`aria-pressed="${group===key}"`)).join('')}</div>
+    ${modeChoice()}
     <div class="spread listHead"><h2>${html(label)}</h2><div class="line">
     ${group==='playlists'?btn('newList','New playlist','plus','textbtn'):''}
     ${list?ib('pickSongs','Choose music','plus')+ib('editList','Edit playlist','more'):''}
@@ -549,6 +552,7 @@ async function previewTik(form){
   audio.pause();
   show('Is this it?',`<div class="tikPreview">${postFrame(post)}</div>
    <div class="tikCaption">${html(saved?.name||post.creator||'TikTok video')} · ${html(post.id.split(':').pop().slice(-6))}</div>
+   ${saved?.blob?'':modeChoice()}
    <form>${submit(saved?.blob?'Yes, play saved audio':'Yes, save and play')}
     ${btn('tikImport','No, try another link','','secondary wide')}
    </form>
@@ -757,14 +761,22 @@ function jumpButton(forward){
  <path d="M17 5a12 12 0 1 0 10.8 7M17 1l4.5 4-4.5 4" transform="${forward?'':'translate(32 0) scale(-1 1)'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
  <text x="16" y="21" fill="currentColor" font-size="11" text-anchor="middle" font-weight="700">30</text></svg></button>`;
 }
+function viewSwitch(){
+ const mode=storage.get('playerView','video')==='audio'?'audio':'video';
+ const option=(id,label,glyph)=>btn('setView',label,glyph,'',`data-view="${id}" aria-pressed="${mode===id}"`);
+ return `<div class="views" role="group" aria-label="TikTok playback">${option('video','Video','screen')}${option('audio','Audio','wave')}</div>`;
+}
+function modeChoice(){
+ return `<div class="modeChoice"><strong>TikTok player</strong>${viewSwitch()}</div>`;
+}
 function switchDock(view){
+ storage.set('playerView',view);
+ for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
  if(!embedded)return;
  const player=$('player'),sound=view==='audio';
  player.classList.toggle('soundOnly',sound);
  document.body.classList.toggle('compactTik',sound);
- for(const b of player.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
  player.querySelector('.tikMount').inert=sound;
- storage.set('playerView',view);
  tikControls();
 }
 function jumpSeconds(seconds){
@@ -853,8 +865,7 @@ function openSource(t,sequence,play=true,preview=null){
  document.body.classList.add('hasTikDock');
  player.innerHTML=`<button class="openTrack" data-act="more" ${idArg(t)} aria-label="Track options">
  <span class="title"><strong></strong><small></small></span></button>
- <div class="views" role="group" aria-label="Player view">
- ${btn('setView','Video','','','data-view="video"')}${btn('setView','Audio','','','data-view="audio"')}</div>
+ ${viewSwitch()}
  <div class="tikMount"></div>
  <div class="soundPanel">
  <div class="transport">${ib('mute','Mute','speaker','',18)}${jumpButton(false)}${ib('play','Play','play','mainPlay',23)}${jumpButton(true)}${ib('queue','Play queue','queue','',18)}</div>
