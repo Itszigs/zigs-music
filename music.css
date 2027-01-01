@@ -188,3 +188,11 @@ iframe.service[src*="spotify.com/embed/track"]{height:160px}
 #lyricView button{display:block;text-align:left;width:100%;font-size:1.32rem;font-weight:700;letter-spacing:-.03em;padding:8px 0;color:#9da6b1;transition:color .35s,transform .35s;transform-origin:left center;transform:scale(.94);overflow-wrap:anywhere}
 #lyricView button.lit{color:var(--pale);transform:scale(1)}
 #lyricView button:hover{color:white}
+.pickCard{--tint:#729ec5;background:linear-gradient(180deg,color-mix(in srgb,var(--tint) 14%,#101216),#12161c);padding:7px 7px 12px;border-radius:16px;border:1px solid #ffffff0f;transition:border-color .25s ease}
+.pickCard.tone0{--tint:#c78986}.pickCard.tone1{--tint:#97a9be}.pickCard.tone2{--tint:#a08dbd}.pickCard.tone3{--tint:#97bdb6}.pickCard.tone4{--tint:#b4a58a}
+.pickCard .tilepic{border-radius:10px;box-shadow:0 6px 16px #0003}
+.pickCard:hover .albumArt{filter:none;transform:none}
+.pickCard:hover{border-color:var(--tint)}
+.pickCard strong,.pickCard small{padding-inline:4px}
+.pickCard small{color:#b4bfce}
+.pickCard .ib.pickSave{top:14px;right:14px;background:#0b111bdd;color:var(--pale);border:1px solid #ffffff25}

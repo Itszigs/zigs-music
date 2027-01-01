@@ -204,9 +204,24 @@ const picks=[
  ['Runaway','AURORA','1KmjP9oTcQd08zQDWKXQQt',3],
  ['The Nights','Avicii','2EVackTHZNT88v6EIzW5NO',4]
 ].map(([name,creator,code,art])=>({...Library.parseLink('https://open.spotify.com/track/'+code),name,creator,art}));
+const albums=["release-group/78570bea-2a26-467c-a3db-c52723ceb394","release-group/48117b90-a16e-34ca-a514-19c702df1158","release-group/5f898a60-acc5-48fc-a11b-2926084c0924","release/b786bc27-0767-476b-a5da-6e24c8423c69","release-group/5385dbd6-4731-46a7-97f0-89433b397018"];
+const spotifyImages=['8863bc11d2aa12b54f5aeb36','1e81bff9807a9e629fce5ade',null,'c379325088c2845fe85cd70a','0ae4f4d42e4a09f3a29f64ad'];
+function trackCover(t){
+ const i=picks.findIndex(p=>p.id===t.id);
+ if(i<0)return cover(art(t));
+ const archive='https://coverartarchive.org/'+albums[i]+'/front-500';
+ const src=spotifyImages[i]?'https://i.scdn.co/image/ab67616d0000b273'+spotifyImages[i]:archive;
+ return `<img class="cover albumArt" src="${src}" alt="" referrerpolicy="no-referrer" data-backup="${src===archive?'':archive}" data-local="${artwork(picks[i].art)}">`;
+}
+document.addEventListener('error',e=>{
+ const img=e.target;
+ if(!img.matches?.('img.albumArt[data-local]'))return;
+ if(img.dataset.backup){img.src=img.dataset.backup;delete img.dataset.backup}
+ else{img.src=img.dataset.local;delete img.dataset.local}
+},true);
 function spotifyShelf(){
  return `<section class="section"><div class="spread"><h2>Spotify picks</h2>${btn('savePicks',picks.every(p=>get(p.id))?'View saved':'Save all','','textbtn')}</div>
- <div class="grid">${picks.map(t=>`<div class="tile pickCard"><button class="pickOpen" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify"><span class="tilepic">${cover(t.art)}</span><strong>${html(t.name)}</strong><small>${html(t.creator)}</small></button>
+ <div class="grid">${picks.map((t,i)=>`<div class="tile pickCard tone${i}"><button class="pickOpen" data-act="pick" ${idArg(t)} aria-label="Open ${html(t.name)} on Spotify"><span class="tilepic">${trackCover(t)}</span><strong>${html(t.name)}</strong><small>${html(t.creator)}</small></button>
  ${get(t.id)?ib('more','Options for '+t.name,'more','pickSave',18,idArg(t)):ib('savePick','Save '+t.name,'plus','pickSave',18,idArg(t))}</div>`).join('')}</div></section>`;
 }
 async function savePicks(id){
@@ -323,7 +338,7 @@ function rows(items){
     const extra=t.creator?' · '+t.creator:t.source&&t.blob?' · Audio attached':t.url?' · '+t.url.replace(/^https:\/\/(www\.)?/,''):' · Local file';
     return `<article class="track ${t.id===current?'current':''}" data-track="${html(t.id)}">
       <button class="openTrack" data-act="open" ${idArg(t)} aria-label="${t.blob?'Play':'Open'} ${html(t.name)}">
-      <span class="thumb">${cover(art(t))}<span>${icon(t.blob?'play':'link',18)}</span></span>
+      <span class="thumb">${trackCover(t)}<span>${icon(t.blob?'play':'link',18)}</span></span>
       <span class="title"><strong>${html(t.name)}</strong><small>${html(src+extra)}</small></span></button>
       ${t.source==='TikTok'?`<span class="metric">${t.imports} ${t.imports===1?'import':'imports'}</span>`:''}
       ${t.blob&&t.url?ib('source','Open original link','link','source',19,idArg(t)):''}
@@ -624,7 +639,7 @@ function timeline(){
 function renderPlayer(){
   const t=get(current);
   $('player').innerHTML=`<div class="now"><button class="openTrack" data-act="${t?'expand':'library'}" aria-label="${t?'Now playing':'Choose from library'}">
-    ${t?cover(art(t)):`<span class="blankArt">${icon('wave',26)}</span>`}
+    ${t?trackCover(t):`<span class="blankArt">${icon('wave',26)}</span>`}
     <span class="title"><strong>${html(t?.name||'Nothing playing')}</strong><small>${html(t?.source|| (t?'Local file':'Choose from library'))}</small></span></button>
     ${t?ib('like',t.fav?'Unlike':'Like','heart',t.fav?'liked':'',18,idArg(t)):''}</div>
     <div class="console">${transport()}${timeline()}</div>
@@ -646,7 +661,7 @@ function updateProgress(){
 function expand(){
   const t=get(current);
   if(!t)return tracks.length?queueDialog():importDialog('audioImport');
-  show('Now playing',`<div class="full">${cover(art(t))}<h2>${html(t.name)}</h2>${timeline()}${transport()}${btn('lyrics','Lyrics','note','secondary wide',idArg(t))}</div>`,'expand');
+  show('Now playing',`<div class="full">${trackCover(t)}<h2>${html(t.name)}</h2>${timeline()}${transport()}${btn('lyrics','Lyrics','note','secondary wide',idArg(t))}</div>`,'expand');
   updateProgress();
 }
 function queueDialog(){

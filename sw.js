@@ -1,4 +1,4 @@
-const CACHE='zigs-pages-v2';
+const CACHE='zigs-pages-v3';
 const shell=['./','./test-tone.mp3','./index.html','./app.js','./vault.js','./strength.js','./library.js','./listens.js','./music.css','./icon.svg','./icon-192.png','./icon-512.png','./manifest.json','./fonts/Inter-400Regular.woff','./fonts/Inter-700Bold.woff','./art/fjord.webp',...Array.from({length:6},(_,i)=>'./art/cover-'+i+'.webp')];
 const known=new Set(shell.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())));
