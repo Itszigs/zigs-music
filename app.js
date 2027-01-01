@@ -110,7 +110,7 @@ async function change(items,remove){
   tracks=[...next.values()].sort(Library.byRecent);
 }
 const groups=[
-  ['recent','Recently added','time',0], ['likes','Liked songs','heart',1], ['tiktok','TikTok links','tiktok',2],
+  ['recent','Recently added','time',0], ['likes','Liked songs','heart',1], ['tiktok','TikTok imports','tiktok',2],
   ['files','Local files','file',3], ['playlists','Playlists','playlist',4]
 ];
 function members(key){
@@ -191,7 +191,7 @@ function chartRows(items){
     return `<article class="track">
       <button class="openTrack" data-act="chartOpen" ${idArg(t)}>
         <span class="rank">${String(i+1).padStart(2,'0')}</span>
-        <span class="thumb">${cover(mine?art(t):i%6)}<span>${icon(t.blob?'play':'link',18)}</span></span>
+        <span class="thumb">${cover(mine?art(t):i%6)}<span>${icon('play',18)}</span></span>
         <span class="title"><strong>${html(t.name)}</strong><small>${html(post.creator||'TikTok')} · ${html(post.id.split(':').pop().slice(-6))}</small></span>
       </button>
       <span class="metric">${post.plays.toLocaleString()} ${post.plays===1?'play':'plays'}</span>
@@ -262,7 +262,7 @@ function homePage(){
     <div class="eyebrow">${icon('chart',18)} Your chart · All time</div>
     <h2>TikTok Top 10</h2>
     <p>${chartError?'Chart unavailable. Reopen Home to retry.':top.length?'Your most played TikTok imports in this browser.':'Listen to a TikTok import in Zigs to start your chart.'}</p>
-    <div class="line">${top.length?btn('tiktok','All TikTok links','library','primary'):btn('library','Open library','library','primary')}${ib('info','How the chart works','info','help',22)}</div>
+    <div class="line">${top.length?btn('tiktok','All TikTok imports','library','primary'):btn('library','Open library','library','primary')}${ib('info','How the chart works','info','help',22)}</div>
     </section>
     ${top.length?`<section class="ranking">${chartRows(top)}</section>`:''}
     <section class="section"><div class="spread"><h2>Quick access</h2>${btn('library','View library','','textbtn')}</div>
@@ -286,7 +286,7 @@ function empty(library){
     group==='history'?['time','No recent plays','Play a file or open a link to see it here.','library','All music']:
     group==='playlists'?['playlist','Make your first playlist','Choose a name and a cover, then add tracks or links.','newList','Create playlist']:
     listById(group)?['playlist','This playlist is empty','Pick music from your library or import something new.',tracks.length?'pickSongs':'import',tracks.length?'Choose music':'Import music']:
-    group==='tiktok'?['tiktok','No TikTok links yet','Add a link and play it in Zigs to count toward your chart.','tikImport','Add a link']:
+    group==='tiktok'?['tiktok','No TikTok imports yet','Add a link and play it in Zigs to count toward your chart.','tikImport','Add a link']:
     group==='files'?['file','No audio files yet','Choose audio from this device to play it here.','audioImport','Choose audio']:
     group==='music'?['link','No music links yet','Pair a music link with your own audio file for full playback.','musicImport','Add a link']:
     ['wave','Your library is empty','Choose an audio file or paste a link to get started.',library?'import':'library',library?'Add music':'Open library'];
@@ -306,13 +306,12 @@ function libraryPage(){
 function rows(items){
   return `<div class="rows">${items.map((t,i)=>{
     const src=t.source||t.ext?.toUpperCase()||'Audio';
-    const extra=t.creator?' · '+t.creator:t.source&&t.blob?' · Audio attached':t.url?' · '+t.url.replace(/^https:\/\/(www\.)?/,''):' · Local file';
+    const extra=t.creator?' · '+t.creator:t.source&&t.blob?' · In Zigs':t.url?' · In-app player':' · Local file';
     return `<article class="track ${t.id===current?'current':''}" data-track="${html(t.id)}">
-      <button class="openTrack" data-act="open" ${idArg(t)} aria-label="${t.blob?'Play':'Open'} ${html(t.name)}">
-      <span class="thumb">${trackCover(t)}<span>${icon(t.blob?'play':'link',18)}</span></span>
+      <button class="openTrack" data-act="open" ${idArg(t)} aria-label="Play ${html(t.name)}">
+      <span class="thumb">${trackCover(t)}<span>${icon('play',18)}</span></span>
       <span class="title"><strong>${html(t.name)}</strong><small>${html(src+extra)}</small></span></button>
       ${t.source==='TikTok'?`<span class="metric">${t.imports} ${t.imports===1?'import':'imports'}</span>`:''}
-      ${t.blob&&t.source==='TikTok'&&t.url?ib('source','Open original link','link','source',19,idArg(t)):''}
       ${ib('like',t.fav?'Unlike':'Like','heart',t.fav?'liked':'',19,idArg(t)+` aria-pressed="${!!t.fav}"`)}
       ${ib('more','Options for '+t.name,'more','',20,idArg(t))}
      </article>`;
@@ -332,21 +331,20 @@ const para=msg=>`<p>${html(msg)}</p>`;
 const field=(label,id,value='',placeholder='',opts='')=>`<label class="field">${label}<input id="${id}" value="${html(value)}" placeholder="${html(placeholder)}" ${opts}></label>`;
 const submit=label=>`<button class="primary wide" type="submit">${html(label)}</button>`;
 const choice=(act,glyph,label,sub='',extra='')=>`<button class="choice" data-act="${act}" ${extra}>${icon(glyph,22)}<span class="title"><strong>${html(label)}</strong>${sub?`<small>${html(sub)}</small>`:''}</span></button>`;
-const fileTypes='audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus';
-const isAudio=f=>!!f&&(f.type.startsWith('audio/')||/\.(mp3|m4a|flac|wav|ogg|aac|opus|aiff|weba)$/i.test(f.name));
-function importDialog(kind='tikImport'){
+const fileTypes='audio/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus';
+const isAudio=f=>!!f&&(f.type.startsWith('audio/')||['video/mp4','video/quicktime','video/webm'].includes(f.type)||/\.(mp3|m4a|flac|wav|ogg|aac|opus|aiff|weba|mp4|mov|webm)$/i.test(f.name));
+function importDialog(kind='audioImport'){
   const local=kind==='audioImport',music=kind==='musicImport';
   if(currentView!=='library')navigate('library');
-  show('Import music',`<div class="chips tabs">${[['tikImport','TikTok'],['audioImport','Audio files'],['musicImport','Music links']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
-    <form>${local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio files</strong><small>MP3, M4A, WAV and more</small>
+  show('Import music',`<div class="chips tabs">${[['tikImport','TikTok'],['audioImport','Files'],['musicImport','Music links']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
+    <form>${local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio or video</strong><small>MP3, M4A, WAV, MP4, MOV or WebM</small>
       <input id="files" type="file" accept="${fileTypes}" multiple required></label>
-      ${para('Files stay in this browser on this device. Choose files you have permission to use.')}${submit('Import files')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
+      ${para('Zigs plays the sound in the bottom player. Files stay in this browser. Choose files you have permission to use.')}${submit('Import and play')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
     `${field(music?'Spotify or Apple Music link':'TikTok link','url','',music?'Paste a track, album or playlist link':'Paste a TikTok share link','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
     ${field('Title <span>(optional)</span>','name','','Give it a name','maxlength="100"')}
-    ${music?`<label class="field">Your audio file<input type="file" id="attachment" accept="${fileTypes}" required></label>${para('Zigs plays your own file and saves the music link for reference. Choose audio you have permission to use.')}`:`
-    <details><summary>Attach your own audio file</summary><input type="file" id="attachment" accept="${fileTypes}"></details>
-    ${para('Play an import in Zigs to add it to your chart. No audio is downloaded from TikTok.')}`}
-    ${submit('Import link')}`}</form>`,kind);
+    <label class="field">Your audio or video<input type="file" id="attachment" accept="${fileTypes}" ${music?'required':''}></label>
+    ${para(music?'Zigs plays your own file and keeps the link for reference.':'Use a full TikTok post link for embedded playback. For a sound page or short link, add your own file to play the audio here.')}
+    ${submit('Import and play')}`}</form>`,kind);
   if(local)$('files').onchange=e=>{$('pickLabel').textContent=e.target.files.length===1?e.target.files[0].name:e.target.files.length+' files selected'};
   else $('url').focus();
 }
@@ -359,30 +357,40 @@ function libraryAfterImport(items,key,message){
 async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
-  if(key==='audioImport'){
+  if(key==='attachSound'){
+    const file=$('attachment').files[0], saved=get(id);
+    if(!saved||!isAudio(file)||!file.size)return error('Choose an audio or video file.');
+    const updated={...saved,blob:file,ext:file.name.split('.').pop()};
+    await change([updated]);if(current===id)stop();
+    modal.close();render();return start(updated,tracks);
+  }else if(key==='audioImport'){
     const files=[...$('files').files];
-    if(!files.length||files.some(f=>!isAudio(f)||!f.size))return error('Choose one or more nonempty audio files.');
+    if(!files.length||files.some(f=>!isAudio(f)||!f.size))return error('Choose one or more nonempty audio or video files.');
     const now=Date.now();
     const added=files.map((f,i)=>({id:newId(),name:f.name.replace(/\.[^.]+$/,'')||f.name,blob:f,ext:f.name.split('.').pop(),fav:false,art:(i+tracks.length)%6,imported:now-i}));
     await change(added);
     libraryAfterImport(added,'files',added.length===1?'Audio imported':added.length+' files imported');
+    return start(added[0],tracks);
   }else if(key==='tikImport'||key==='musicImport'){
     const link=Library.parseLink($('url').value);
     if(!link||((key==='tikImport')!==(link.source==='TikTok')))return error(key==='tikImport'?'Paste a TikTok video, photo, sound or share link.':'Paste a link from open.spotify.com or music.apple.com.');
     const file=$('attachment')?.files[0];
-    if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio file.');
+    if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio or video file.');
     await ready;
-    if(key==='musicImport'&&!file)return error('Choose your audio file.');
+    if(key==='musicImport'&&!file)return error('Choose your audio or video file.');
     const old=get(link.id)||hiddenLinks.get(link.id), when=Math.max(Date.now(),(tracks[0]?.imported||0)+1);
+    if(!file&&!old?.blob&&!link.embed)return error('This link has no in-app player. Add your own audio or video above, or paste a full TikTok post URL.');
     const t=Library.newLink(link,old,name,when,file);
+    if(file&&current===t.id)stop();
     await change([t]);hiddenLinks.delete(t.id);
-    libraryAfterImport([t],key==='tikImport'?'tiktok':'music',old&&key==='tikImport'?`Library updated · ${t.imports} imports`:'Link saved to Your Library');
+    libraryAfterImport([t],key==='tikImport'?'tiktok':'music',old&&key==='tikImport'?`Library updated · ${t.imports} imports`:'Saved to Your Library');
+    return start(t,tracks);
   }else if(key==='profile'){
     try{await saveProfile(form)}catch(e){return error(e.message)}modal.close();render();toast('Profile updated');
   }else if(key==='editTrack'){
     if(!name)return error('Enter a title.');
     const file=$('attachment')?.files[0];
-    if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio file.');
+    if(file&&(!isAudio(file)||!file.size))return error('Choose a nonempty audio or video file.');
     const t={...get(id),name,...(file?{blob:file,ext:file.name.split('.').pop()}:{})};
     await change([t]);if(current===t.id){if(file)stop();else mediaInfo(t)}
     modal.close();render();toast('Changes saved');
@@ -398,13 +406,13 @@ async function handleSubmit(form){
 function details(t){
   show('Track options',`<form>
     ${field('Title','name',t.name,'','maxlength="100" required')}
-    ${t.url?`<details><summary>${t.blob?'Replace attached audio':'Attach your own audio'}</summary><input type="file" id="attachment" accept="${fileTypes}"></details>`:''}
+    ${t.url?`<details><summary>${t.blob?'Replace attached file':'Attach your audio or video'}</summary><input type="file" id="attachment" accept="${fileTypes}"></details>`:''}
     ${submit('Save changes')}</form>
-    ${t.url?t.source==='TikTok'?choice('source','link','Open TikTok link',t.url,idArg(t)):choice('copy','link','Copy music link',t.url,idArg(t)):''}
+    ${t.url?choice('copy','link','Copy source link',t.url,idArg(t)):''}
     ${choice('lyrics','note','Lyrics',t.lyrics?'Open saved lyrics':'Find online or import LRC / TXT',idArg(t))}
     ${choice('toList','playlist','Add to playlist','',idArg(t))}
     ${listById(group)?choice('removeFrom','close','Remove from playlist','',idArg(t)):''}
-    ${t.blob?choice('saveFile','file','Save audio file','Your original file',idArg(t)):''}
+    ${t.blob?choice('saveFile','file','Save original file','Your original file',idArg(t)):''}
     ${btn('delete','Delete from library','','danger',idArg(t))}`,'editTrack',t.id);
 }
 function listForm(id='',add=''){
@@ -419,16 +427,19 @@ function pickSongs(){
   if(!tracks.length)return importDialog();
   show('Choose music',`<div class="choices">${tracks.map(t=>choice('toggleSong',l.ids.includes(t.id)?'check':'plus',t.name,t.source||'Local file',idArg(t)+` aria-pressed="${l.ids.includes(t.id)}"`)).join('')}</div>${btn('close','Done','','primary wide')}`);
 }
+function attachSound(t){
+  show('Add sound',`<form><strong>${html(t.name)}</strong>
+   ${para('Choose your own audio or video to play this sound in Zigs. Your file stays in this browser.')}
+   <label class="field">Audio or video<input type="file" id="attachment" accept="${fileTypes}" required></label>
+   ${submit('Save and play')}</form>`,'attachSound',t.id);
+}
 function openSource(t){
   const parsed=Library.parseLink(t.url);
-  if(!parsed)return error('This link is unavailable.');
-  if(parsed.source!=='TikTok')return;
+  if(!parsed?.embed||parsed.source!=='TikTok')return attachSound(t);
   audio.pause();if(get(t.id))remember(t);
-  const external=`<a class="primary wide" href="${html(parsed.url)}" target="_blank" rel="noopener noreferrer">Open in ${parsed.source}</a>`;
-  const frame=parsed.embed?`<iframe title="${html(parsed.source)} player" class="${parsed.source==='TikTok'?'tt':'service'}" src="${html(parsed.embed)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin"></iframe>`:para('Use the original link to open this post or sound on TikTok.');
-  show(t.name,`${frame}${external}${lyricSearch(t)}${get(t.id)?btn('lyrics',t.lyrics?'Saved lyrics':'Import lyrics','note','secondary wide',idArg(t)):btn('saveChart','Save to library','plus','secondary wide',idArg(t))}${get(t.id)?btn('copy','Copy link','link','textbtn wide',idArg(t)):''}`);
-  const frameEl=modal.querySelector('iframe.tt');
-  embedded=frameEl?{track:t,frame:frameEl,meter:listenMeter(()=>recordListen(t))}:null;
+  show(t.name,`<iframe title="TikTok player" class="tt" src="${html(parsed.embed)}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin"></iframe>
+   ${get(t.id)?btn('attachSound','Use my own audio or video','file','secondary wide',idArg(t)):btn('saveChart','Save to library','plus','secondary wide',idArg(t))}`,'post',t.id);
+  embedded={track:t,frame:modal.querySelector('iframe.tt'),meter:listenMeter(()=>recordListen(t))};
 }
 function support(){
   show('Supporter Hub',`<p>Help fund Zigs Music and the iPhone app.</p>
@@ -667,7 +678,7 @@ async function start(t,sequence){
   try{
     await audio.play();remember(t);
     if(currentView==='home')homePage();
-  }catch(e){if(e.name!=='AbortError')error('This file couldn’t play. Try an MP3 or M4A supported by your browser.')}
+  }catch(e){if(e.name==='NotAllowedError')toast('Ready to play. Tap Play below.');else if(e.name!=='AbortError')error('This file couldn’t play. Try an MP3 or M4A supported by your browser.')}
   renderPlayer();
   document.querySelectorAll('[data-track]').forEach(row=>row.classList.toggle('current',row.dataset.track===current));
 }
@@ -710,7 +721,7 @@ async function handle(b){
     case 'password':return show('Change password',`<form><div hidden>${profileFields(avatar)}</div>${secretFields()}${submit('Update password')}</form>`,'profile');
     case 'settings':return show('Settings',choice('profile','user','Profile',profile||'Local profile')+choice('appearance','stars','Appearance','Background and motion')+choice('support','support','Supporter Hub','Feedback and support')+choice('info','chart','Personal TikTok Top 10','How the chart works'));
     case 'bg':bg=id;storage.set('background',id);background();modal.close();return;
-    case 'info':return show('Personal TikTok Top 10',para('Home ranks TikTok links by total plays in this browser. A tie goes to the most recently played link.')+para('Listen for five seconds in Zigs, or finish a shorter clip. The TikTok player and attached audio both count. Imports, pauses and visits to the TikTok app don’t add plays.')+para('Play counts stay in this browser. Short links can rank separately.')+btn('library','Open library','library','primary wide'));
+    case 'info':return show('Personal TikTok Top 10',para('Home ranks TikTok imports by total plays in this browser. A tie goes to the most recently played link.')+para('Listen for five seconds in Zigs, or finish a shorter clip. The TikTok player and attached audio both count. Imports, pauses and visits to the TikTok app don’t add plays.')+para('Play counts stay in this browser. Short links can rank separately.')+btn('library','Open library','library','primary wide'));
     case 'chartOpen':{
       const post=sharedTop.find(p=>p.id===id);
       if(t)return start(t,tracks);
@@ -722,18 +733,18 @@ async function handle(b){
       if(!post||t)return loadChart();
       await change([Library.newLink(post,null,'',Date.now())]);render();return toast('Added to Your Library');
     }
-    case 'import':return importDialog(group==='files'?'audioImport':group==='music'?'musicImport':'tikImport');
+    case 'import':return importDialog(group==='tiktok'?'tikImport':group==='music'?'musicImport':'audioImport');
     case 'testTone':{
       const data=await fetch('test-tone.mp3');
       if(!data.ok)throw Error('Missing test sound');
       const blob=await data.blob();
       const sample=get('test-tone')||{name:'Playback test',ext:'mp3',blob,art:0,imported:Date.now(),id:'test-tone',fav:false};
-      await change([sample]);libraryAfterImport([sample],'files','Test tone ready. Tap Play.');
+      await change([sample]);libraryAfterImport([sample],'files','Test tone ready.');return start(sample,[sample]);
       return;
     }
     case 'tikImport':case 'audioImport':case 'musicImport':return importDialog(act);
     case 'more':return details(t);
-    case 'source':return openSource(t);
+    case 'attachSound':return attachSound(t);
     case 'copy':
       try{await navigator.clipboard.writeText(t.url);b.textContent='Copied'}
       catch{b.outerHTML=field('Copy this link','copyText',t.url,'','readonly');$('copyText').select()}return;
