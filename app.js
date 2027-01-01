@@ -334,7 +334,7 @@ const choice=(act,glyph,label,sub='',extra='')=>`<button class="choice" data-act
 const fileTypes='audio/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus';
 const isAudio=f=>!!f&&(f.type.startsWith('audio/')||['video/mp4','video/quicktime','video/webm'].includes(f.type)||/\.(mp3|m4a|flac|wav|ogg|aac|opus|aiff|weba|mp4|mov|webm)$/i.test(f.name));
 class SoundError extends Error{}
-const directField=()=>`<label class="field">Direct audio or video URL <span>(optional)</span><input id="mediaUrl" type="url" autocomplete="off" placeholder="https://example.org/sound.mp3" maxlength="4096"></label>
+const directField=(required=false)=>`<label class="field">Direct audio or video URL ${required?'':'<span>(optional)</span>'}<input id="mediaUrl" type="url" ${required?'required':''} autocomplete="off" placeholder="https://example.org/video.mp4" maxlength="4096"></label>
 <label class="trust" id="rightsRow" style="display:none"><input type="checkbox" id="rights"><span>This is my own recording or a public-domain sound.<small>Use a direct HTTPS file link that allows browser downloads. Up to 64 MB.</small></span></label>`;
 function watchDirect(){
  const input=$('mediaUrl');if(!input)return;
@@ -420,10 +420,15 @@ async function attachment(form){
  return result;
 }
 function importDialog(kind='audioImport'){
-  const local=kind==='audioImport',music=kind==='musicImport';
+  const local=kind==='audioImport',music=kind==='musicImport',direct=kind==='directImport';
   if(currentView!=='library')navigate('library');
-  show('Import music',`<div class="chips tabs">${[['tikImport','TikTok'],['audioImport','Files'],['musicImport','Music links']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
-    <form>${local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio or video</strong><small>MP3, M4A, WAV, MP4, MOV or WebM</small>
+  show('Import music',`<div class="chips tabs">${[['audioImport','Files'],['directImport','Video URL'],['tikImport','TikTok'],['musicImport','Music']].map(([key,title])=>btn(key,title,'','chip'+(key===kind?' chosen':''),`aria-pressed="${key===kind}"`)).join('')}</div>
+    <form>${direct?`
+      ${directField(true)}
+      ${field('Sound name <span>(optional)</span>','name','','Name this sound','maxlength="100"')}
+      ${para('Paste a direct MP4, MOV, WebM or audio file link. Zigs saves only the sound on this device. Social media pages need a separate media file.')}
+      ${submit('Save sound and play')}
+      ${btn('exampleClip','Use sample video','wave','textbtn wide')}`:local?`<label class="pick">${icon('file',30)}<strong id="pickLabel">Choose audio or video</strong><small>MP3, M4A, WAV, MP4, MOV or WebM</small>
       <input id="files" type="file" accept="${fileTypes}" multiple required></label>
       ${para('Zigs extracts audio from supported videos up to 64 MB. Only the sound stays in this browser.')}${submit('Import and play')}${btn('testTone','Use 15-second test tone','wave','textbtn wide')}`:
     `${field(music?'Spotify or Apple Music link':'TikTok link','url','',music?'Paste a track, album or playlist link':'Paste a TikTok share link','inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2400" required')}
@@ -433,7 +438,7 @@ function importDialog(kind='audioImport'){
     ${para(music?'Zigs plays your own file and keeps the link for reference.':'Add a file or direct media URL to save the sound offline. A TikTok post link alone opens the embedded player.')}
     ${submit('Import and play')}`}</form>`,kind);
   if(local)$('files').onchange=e=>{$('pickLabel').textContent=e.target.files.length===1?e.target.files[0].name:e.target.files.length+' files selected'};
-  else {$('url').focus();watchDirect()}
+  else {$(direct?'mediaUrl':'url').focus();watchDirect()}
 }
 function libraryAfterImport(items,key,message){
   if(listById(group)){
@@ -444,7 +449,18 @@ function libraryAfterImport(items,key,message){
 async function handleSubmit(form){
   const key=formAction,id=dialogId;
   const name=$('name')?.value.trim();
-  if(key==='attachSound'){
+  if(key==='directImport'){
+    await ready;
+    if(!db)return error('Storage is unavailable. Enable browser storage before saving a sound.');
+    if(!form.isConnected)return;
+    const audioFile=await attachment(form);
+    if(!audioFile)return error('Paste a direct media file link.');
+    const now=Date.now();
+    const item={id:newId(),name:name||'Sound '+new Date(now).toLocaleString(),blob:audioFile,ext:audioFile.name.split('.').pop(),fav:false,art:tracks.length%6,imported:now};
+    await change([item]);
+    libraryAfterImport([item],'files','Sound saved on this device');
+    return start(item,tracks);
+  }else if(key==='attachSound'){
     const file=await attachment(form), saved=get(id);
     if(!saved||!isAudio(file)||!file.size)return error('Choose an audio or video file.');
     const updated={...saved,blob:file,ext:file.name.split('.').pop()};
@@ -833,7 +849,12 @@ async function handle(b){
       await change([sample]);libraryAfterImport([sample],'files','Test tone ready.');return start(sample,[sample]);
       return;
     }
-    case 'tikImport':case 'audioImport':case 'musicImport':return importDialog(act);
+    case 'exampleClip':{
+      const input=$('mediaUrl');input.value=new URL('sound-check.mp4',document.baseURI).href;
+      input.oninput();if(!$('name').value)$('name').value='Video sound check';
+      return;
+    }
+    case 'directImport':case 'tikImport':case 'audioImport':case 'musicImport':return importDialog(act);
     case 'more':return details(t);
     case 'attachSound':return attachSound(t);
     case 'copy':
