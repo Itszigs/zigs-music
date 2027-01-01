@@ -665,8 +665,11 @@ async function handleSubmit(form){
     const file=await attachment(form), saved=get(id);
     if(!saved||!isAudio(file)||!file.size)return error('Choose an audio or video file.');
     const updated={...saved,blob:file,ext:file.name.split('.').pop()};
-    await change([updated]);if(current===id)stop();
-    modal.close();render();return start(updated,tracks);
+    await change([updated]);
+    const at=embedded?.track.id===id&&!embedded.ended?embedded.position:0;
+    const sequence=current===id?queue():tracks;
+    if(current===id)stop();
+    modal.close();render();return start(updated,sequence,at);
   }else if(key==='audioImport'){
     const files=[...$('files').files];
     if(!files.length||files.some(f=>!isAudio(f)||!f.size))return error('Choose one or more nonempty audio or video files.');
@@ -734,8 +737,9 @@ function pickSongs(){
   show('Choose music',`<div class="choices">${tracks.map(t=>choice('toggleSong',l.ids.includes(t.id)?'check':'plus',t.name,t.source||'Local file',idArg(t)+` aria-pressed="${l.ids.includes(t.id)}"`)).join('')}</div>${btn('close','Done','','primary wide')}`);
 }
 function attachSound(t){
-  show('Add sound',`<form><strong>${html(t.name)}</strong>
-   ${para('For background playback, attach your own audio or video. Zigs saves it in this browser and uses it instead of the TikTok player.')}
+  if(embedded?.track.id===t.id&&(embedded.playing||embedded.wantsPlay))controlTik(false);
+  show('Background playback',`<form><strong>${html(t.name)}</strong>
+   ${para('TikTok can pause when you leave the app. Add your own matching file once and Zigs will play the audio directly in this browser. On iPhone, open Zigs in Safari first and leave the tab open.')}
    <label class="field">Audio or video<input type="file" id="attachment" accept="${fileTypes}" required></label>
    ${directField()}${submit('Save and play')}</form>`,'attachSound',t.id);watchDirect();
 }
@@ -913,7 +917,8 @@ function openSource(t,sequence,play=true,preview=null){
  <div class="tikMount"></div>
  <div class="soundPanel">
  <div class="transport">${ib('mute','Mute','speaker','',18)}${jumpButton(false)}${ib('play','Play','play','mainPlay',23)}${jumpButton(true)}${ib('queue','Play queue','queue','',18)}</div>
- ${timeline()}</div>
+ ${timeline()}
+ <button type="button" class="backgroundSetup" data-act="attachSound" ${idArg(t)}>${icon('wave',16)} Set up background playback ${icon('plus',14)}</button></div>
  <div class="dockActions">${ib('prev','Previous track','prev')}${ib('next','Next track','next')}${ib('queue','Play queue','queue')}${ib('attachSound','Add offline audio','file','',20,idArg(t))}${ib('closeDock','Close player','close','',18)}</div>`;
  const mount=player.querySelector('.tikMount');
  let reused=false;
@@ -1286,7 +1291,7 @@ function stop(){
   mediaState(false);
   try{navigator.mediaSession.metadata=null}catch{}
 }
-async function start(t,sequence){
+async function start(t,sequence,at=0){
   if(!t)return importDialog('audioImport');
   if(!t.blob)return openSource(t,sequence);
   requestPlayback();
@@ -1295,7 +1300,13 @@ async function start(t,sequence){
 
   if(current!==t.id){
     if(embedded)stop();
-    loadTrack(t);
+    loadTrack(t,at);
+    if(at>0){
+      const src=audio.src;
+      audio.addEventListener('loadedmetadata',()=>{
+        if(audio.src===src&&at>=audio.duration)audio.currentTime=0;
+      },{once:true});
+    }
   }
   try{
     await audio.play();if(current!==t.id||embedded)return;remember(t);
