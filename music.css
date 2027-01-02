@@ -911,3 +911,52 @@ main{position:relative}
  .addMusic:hover:after{animation:shine .83s var(--swing)}
 }
 
+
+/* Keep the online player's transport and the upcoming tracks in reach. */
+.soundPanel .transport{gap:clamp(2px,.55vw,8px);max-width:100%}
+.soundPanel .transport .ib{width:38px;height:40px}
+.soundPanel .transport .mainPlay{width:45px;height:45px;margin:0 2px}
+.soundOnly .dockActions [data-act=prev],.soundOnly .dockActions [data-act=next]{display:none}
+.tikDock .openTrack .title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modal[data-panel=queue]{width:min(510px,calc(100vw - 28px))}
+.plan h3{margin:19px 0 7px;font-size:.81rem;letter-spacing:.015em;font-weight:600;color:var(--muted)}
+.plan .track{border:0;gap:3px;padding:5px 3px}
+.plan .track.current{background:#a1d5ff0e;border-radius:14px;padding-left:9px}
+.plan .track.current strong{color:var(--pale)}
+.plan .track .metric{display:none}
+.plan .track .ib{width:34px}
+.plan .title strong{font-size:.92rem}
+.plan .track .title small{font-size:.78rem}
+.plan .track .openTrack{gap:10px}
+.plan .track .thumb img{width:44px}
+.queueNote{display:flex;align-items:center;gap:12px;padding:13px;border-radius:16px;background:#b9daff0b;border:1px solid #b9daff17;margin:12px 0}
+.queueNote>svg{color:var(--pale)}
+.queueNote strong,.queueNote small{display:block;font-size:.84rem;line-height:1.4;letter-spacing:-.01em}
+.queueNote small{font-size:.78rem;margin-top:3px}
+.queueNote .chip{flex:none;padding-inline:12px;min-height:37px;font-size:.82rem;margin-left:auto}
+@media(max-width:850px){
+ .soundPanel .transport{width:100%;max-width:397px;gap:0;justify-content:space-between}
+ .soundPanel .transport .ib{width:clamp(36px,10.6vw,46px);height:44px}
+ .soundPanel .transport .mainPlay{height:44px;width:44px}
+ .soundPanel .transport .jump30 svg{width:26px;height:26px}
+ .soundPanel .transport .quickStep svg{width:18px;height:18px}
+ .soundActions{width:100%;gap:7px}
+ .soundActions .pipHint{padding-inline:11px;min-height:37px}
+}
+@media(max-width:570px){
+ #modal[data-panel=queue]{width:100%;max-width:100vw}
+ .plan .track .title strong{font-size:.86rem}
+ .plan .track .title small{font-size:.74rem}
+}
+@media(max-width:365px){
+ .soundActions .pipHint{padding-inline:8px;gap:5px;font-size:11.5px}
+ .queueNote>svg{display:none}
+ .soundPanel .transport .ib:not(.mainPlay){width:34px}
+ .soundPanel .transport .mainPlay{margin:0}
+}
+
+.runReady{padding:18px 14px 22px;display:grid;justify-items:center;gap:12px;text-align:center}
+.runReady .waveMark{height:60px;width:60px;border-radius:20px;background:#a2c6e51a;box-shadow:inset 0 0 0 1px #ffffff0f}
+.runReady strong{font-size:1.2rem}
+.runReady small{max-width:34ch;line-height:1.5}
+@media(prefers-reduced-motion:no-preference){#modal[data-panel=building] .waveMark i{animation:meterBar .86s calc(-.17s * var(--n)) ease-in-out infinite}}
